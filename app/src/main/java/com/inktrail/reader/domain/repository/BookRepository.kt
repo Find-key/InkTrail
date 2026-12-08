@@ -23,5 +23,9 @@ interface BookRepository {
 
     suspend fun updateReadingProgress(bookId: String, chapterIndex: Int, charOffset: Int)
 
+    suspend fun updateBookCover(bookId: String, coverPath: String?)
+
+    suspend fun setBookCoverFromImageUri(bookId: String, uriString: String): String
+
     suspend fun deleteBook(bookId: String)
 }

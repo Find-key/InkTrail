@@ -42,6 +42,11 @@ interface BookDao {
         lastReadAt: Long
     )
 
+    @Query(
+        "UPDATE books SET coverPath = :coverPath WHERE id = :bookId"
+    )
+    suspend fun updateBookCover(bookId: String, coverPath: String?)
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBookById(bookId: String)
 }

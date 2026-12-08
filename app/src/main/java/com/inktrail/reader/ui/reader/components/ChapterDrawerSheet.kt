@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,11 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inktrail.reader.domain.model.Chapter
+import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
 import kotlinx.coroutines.launch
 
@@ -68,8 +73,16 @@ fun ChapterDrawerSheet(
     onDismiss: () -> Unit
 ) {
     var reversedOrder by remember { mutableStateOf(false) }
-    val displayChapters = remember(chapters, reversedOrder) {
-        if (reversedOrder) chapters.asReversed() else chapters
+    var filterQuery by remember { mutableStateOf("") }
+
+    val displayChapters = remember(chapters, reversedOrder, filterQuery) {
+        val q = filterQuery.trim()
+        val filtered = if (q.isEmpty()) {
+            chapters
+        } else {
+            chapters.filter { it.title.contains(q, ignoreCase = true) }
+        }
+        if (reversedOrder) filtered.asReversed() else filtered
     }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -84,7 +97,7 @@ fun ChapterDrawerSheet(
     }
 
     LaunchedEffect(visible, currentChapterIndex, reversedOrder) {
-        if (visible && displayChapters.isNotEmpty()) {
+        if (visible && filterQuery.isBlank() && displayChapters.isNotEmpty()) {
             val targetListIndex = displayChapters.indexOfFirst { it.chapterIndex == currentChapterIndex }
             if (targetListIndex >= 0) {
                 listState.scrollToItem((targetListIndex - 3).coerceAtLeast(0))
@@ -101,7 +114,7 @@ fun ChapterDrawerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(Color.Black.copy(alpha = 0.42f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -110,19 +123,18 @@ fun ChapterDrawerSheet(
             )
         }
 
-        AnimatedVisibility(
-            visible = visible,
-            enter = slideInHorizontally { -it },
-            exit = slideOutHorizontally { -it },
-            modifier = Modifier.align(Alignment.CenterStart)
-        ) {
+        val drawerSurface: @Composable () -> Unit = {
+            val shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
             Surface(
                 color = palette.surface,
-                tonalElevation = 6.dp,
+                shape = shape,
+                tonalElevation = 0.dp,
+                shadowElevation = if (palette.isEink) 0.dp else 8.dp,
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 360.dp)
+                    .border(1.dp, palette.divider, shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -138,12 +150,14 @@ fun ChapterDrawerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                            .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = bookTitle,
+                                fontFamily = LxgwWenKaiFontFamily,
+                                fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                                 maxLines = 1,
@@ -165,6 +179,47 @@ fun ChapterDrawerSheet(
                         }
                     }
 
+                    // Chapter quick search filter
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = { Text("过滤章节标题…", style = MaterialTheme.typography.bodyMedium) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(20.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (filterQuery.isNotEmpty()) {
+                                IconButton(onClick = { filterQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "清空",
+                                        tint = palette.secondaryText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = palette.background,
+                            unfocusedContainerColor = palette.background,
+                            focusedTextColor = palette.primaryText,
+                            unfocusedTextColor = palette.primaryText,
+                            cursorColor = palette.accent,
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.divider
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -177,7 +232,7 @@ fun ChapterDrawerSheet(
                                 imageVector = Icons.Outlined.MyLocation,
                                 contentDescription = null,
                                 tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("定位当前章", color = palette.accent)
@@ -187,7 +242,7 @@ fun ChapterDrawerSheet(
                                 imageVector = Icons.Outlined.SwapVert,
                                 contentDescription = null,
                                 tint = palette.secondaryText,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -211,10 +266,13 @@ fun ChapterDrawerSheet(
                                     .fillMaxWidth()
                                     .clickable { onSelectChapter(chapter.chapterIndex) }
                                     .background(
-                                        if (isCurrent) palette.accent.copy(alpha = 0.10f)
-                                        else Color.Transparent
+                                        when {
+                                            isCurrent && palette.isEink -> Color(0xFFEBEBEB)
+                                            isCurrent -> palette.accent.copy(alpha = 0.10f)
+                                            else -> Color.Transparent
+                                        }
                                     )
-                                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isCurrent) {
@@ -223,12 +281,13 @@ fun ChapterDrawerSheet(
                                             .width(3.dp)
                                             .height(18.dp)
                                             .clip(RoundedCornerShape(2.dp))
-                                            .background(palette.accent)
+                                            .background(palette.sealAccent)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                 }
                                 Text(
                                     text = chapter.title,
+                                    fontFamily = LxgwWenKaiFontFamily,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                                     ),
@@ -239,16 +298,39 @@ fun ChapterDrawerSheet(
                                 )
                                 if (isCurrent) {
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "当前",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.accent
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (palette.isEink) Color.Black else palette.sealAccent.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = "当前",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (palette.isEink) Color.White else palette.sealAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        if (palette.isEink) {
+            if (visible) {
+                Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                    drawerSurface()
+                }
+            }
+        } else {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally { -it },
+                exit = slideOutHorizontally { -it },
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                drawerSurface()
             }
         }
     }

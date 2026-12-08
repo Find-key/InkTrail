@@ -1,44 +1,64 @@
 package com.inktrail.reader.ui.reader
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -46,25 +66,22 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -76,45 +93,70 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.inktrail.reader.LocalVolumeKeyInterceptor
 import com.inktrail.reader.domain.model.HighlightRange
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderFontFamily
+import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.engine.search.SearchHit
+import com.inktrail.reader.ui.components.InkButtonTier
+import com.inktrail.reader.ui.components.InkSlider
+import com.inktrail.reader.ui.components.InkTieredButton
+import com.inktrail.reader.ui.reader.components.AddNoteForSelectionDialog
 import com.inktrail.reader.ui.reader.components.AnnotationsListSheet
 import com.inktrail.reader.ui.reader.components.BookSearchSheet
 import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
 import com.inktrail.reader.ui.reader.components.EditAnnotationDialog
-import com.inktrail.reader.ui.reader.components.TextSelectionActionDialog
+import com.inktrail.reader.ui.reader.components.HighlightColorChoices
 import com.inktrail.reader.ui.reader.components.TypographySettingsSheet
+import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
+import com.inktrail.reader.ui.theme.toComposeFontFamily
 import com.inktrail.reader.ui.theme.toPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -173,12 +215,19 @@ fun ReaderRoute(
         onToggleMenu = viewModel::toggleMenu,
         onPreviousChapter = viewModel::jumpToPreviousChapter,
         onNextChapter = viewModel::jumpToNextChapter,
+        onScrubToChapter = { idx ->
+            viewModel.jumpToChapter(idx, 0, recordReturnAnchor = true, keepMenuOpen = true)
+        },
+        onReturnToPreviousPosition = viewModel::returnToPreviousPosition,
+        onDismissJumpReturnAnchor = viewModel::dismissJumpReturnAnchor,
         onOpenChapterDrawer = viewModel::openChapterDrawer,
         onOpenTypographySettings = viewModel::openTypographySettings,
         onOpenSearchSheet = viewModel::openSearchSheet,
         onOpenAnnotationsSheet = viewModel::openAnnotationsSheet,
         onClosePanel = viewModel::closeActivePanel,
-        onSelectChapter = { idx -> viewModel.jumpToChapter(idx, 0) },
+        onSelectChapter = { idx ->
+            viewModel.jumpToChapter(idx, 0, recordReturnAnchor = true)
+        },
         onToggleBookmark = viewModel::toggleCurrentChapterBookmark,
         onTextRangeSelected = viewModel::onTextRangeSelected,
         onExpandSelectionToSentence = viewModel::expandPendingSelectionToSentence,
@@ -200,13 +249,23 @@ fun ReaderRoute(
         onUpdateParagraphSpacing = viewModel::updateParagraphSpacing,
         onUpdateTheme = viewModel::updateTheme,
         onCycleQuickTheme = viewModel::cycleQuickTheme,
+        onUpdateFontFamily = viewModel::updateFontFamily,
+        onUpdatePageTurnMode = viewModel::updatePageTurnMode,
+        onUpdateVolumeKeyPageTurn = viewModel::updateVolumeKeyPageTurn,
+        onUpdateJustifiedAlignment = viewModel::updateJustifiedAlignment,
+        onUpdateShowPaperTexture = viewModel::updateShowPaperTexture,
+        onUpdateShowBottomProgressLine = viewModel::updateShowBottomProgressLine,
+        onUpdateReaderBrightness = viewModel::updateReaderBrightness,
         onUpdateCleanerEnabled = viewModel::updateCleanerEnabled,
         onUpdateMergeBlankLines = viewModel::updateMergeBlankLines,
         onUpdateFixHardLineBreaks = viewModel::updateFixHardLineBreaks,
         onUpdateAddCjkSpacing = viewModel::updateAddCjkSpacing,
         onUpdateNormalizeParagraphIndent = viewModel::updateNormalizeParagraphIndent,
         onUpdateFocusLineMode = viewModel::updateFocusLineMode,
+        onUpdateEinkMode = viewModel::updateEinkMode,
+        onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
         onDismissOversizedLineWarning = viewModel::dismissOversizedLineWarning,
+        onShowStatusMessage = viewModel::showStatusMessage,
         onClearStatusMessage = viewModel::clearStatusMessage
     )
 }
@@ -222,6 +281,9 @@ fun ReaderScreen(
     onToggleMenu: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    onScrubToChapter: (Int) -> Unit,
+    onReturnToPreviousPosition: () -> Unit,
+    onDismissJumpReturnAnchor: () -> Unit,
     onOpenChapterDrawer: () -> Unit,
     onOpenTypographySettings: () -> Unit,
     onOpenSearchSheet: () -> Unit,
@@ -249,21 +311,98 @@ fun ReaderScreen(
     onUpdateParagraphSpacing: (Int) -> Unit,
     onUpdateTheme: (ReaderTheme) -> Unit,
     onCycleQuickTheme: () -> Unit,
+    onUpdateFontFamily: (ReaderFontFamily) -> Unit,
+    onUpdatePageTurnMode: (PageTurnMode) -> Unit,
+    onUpdateVolumeKeyPageTurn: (Boolean) -> Unit,
+    onUpdateJustifiedAlignment: (Boolean) -> Unit,
+    onUpdateShowPaperTexture: (Boolean) -> Unit,
+    onUpdateShowBottomProgressLine: (Boolean) -> Unit,
+    onUpdateReaderBrightness: (Float) -> Unit,
     onUpdateCleanerEnabled: (Boolean) -> Unit,
     onUpdateMergeBlankLines: (Boolean) -> Unit,
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
+    onUpdateEinkMode: (Boolean) -> Unit,
+    onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismissOversizedLineWarning: () -> Unit,
+    onShowStatusMessage: (String) -> Unit,
     onClearStatusMessage: () -> Unit
 ) {
-    val palette = uiState.preferences.theme.toPalette()
+    val prefs = uiState.preferences
+    val palette = prefs.resolvedReaderTheme.toPalette(forceEink = prefs.einkMode)
+    val animatedBackground by animateColorAsState(palette.background, label = "readerBg")
+    val resolvedBackground = if (palette.isEink) palette.background else animatedBackground
     val view = LocalView.current
+    val context = LocalContext.current
+
+    // Sync immersive status bars and light/dark status bar icons
+    val showSystemBars = uiState.isMenuVisible || uiState.activePanel != ReaderPanel.NONE
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !palette.theme.isDark
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.isAppearanceLightStatusBars = !palette.theme.isDark
+            if (showSystemBars) {
+                controller.show(WindowInsetsCompat.Type.statusBars())
+            } else {
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+            }
+        }
+    }
+
+    // Apply window brightness & restore when leaving reader
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
+        onDispose {
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = originalBrightness
+                window.attributes = lp
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.show(WindowInsetsCompat.Type.statusBars())
+            }
+        }
+    }
+
+    LaunchedEffect(prefs.readerBrightness) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        val lp = window.attributes
+        lp.screenBrightness = if (prefs.readerBrightness < 0f) {
+            -1f
+        } else {
+            prefs.readerBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+        }
+        window.attributes = lp
+    }
+
+    // Edge brightness gesture indicator state
+    var isAdjustingBrightness by remember { mutableStateOf(false) }
+    var brightnessOverlayValue by remember { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(isAdjustingBrightness) {
+        if (!isAdjustingBrightness) {
+            delay(1100L)
+        }
+    }
+    var showBrightnessHud by remember { mutableStateOf(false) }
+    LaunchedEffect(isAdjustingBrightness, brightnessOverlayValue) {
+        if (isAdjustingBrightness) {
+            showBrightnessHud = true
+        } else if (showBrightnessHud) {
+            delay(1000L)
+            showBrightnessHud = false
+        }
+    }
+
+    // Note dialog triggered from floating selection toolbar
+    var showNoteDialogForSelection by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.pendingSelection) {
+        if (uiState.pendingSelection == null) {
+            showNoteDialogForSelection = false
         }
     }
 
@@ -278,14 +417,26 @@ fun ReaderScreen(
 
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer(cacheSize = 64)
-    val prefs = uiState.preferences
 
-    val bodyTextStyle = remember(prefs.fontSizeSp, prefs.lineHeightMultiplier, palette.primaryText) {
+    val composeFontFamily = remember(prefs.fontFamily) { prefs.fontFamily.toComposeFontFamily() }
+    val bodyTextStyle = remember(
+        prefs.fontSizeSp,
+        prefs.lineHeightMultiplier,
+        palette.primaryText,
+        composeFontFamily,
+        prefs.justifiedAlignment
+    ) {
         TextStyle(
-            fontFamily = FontFamily.Serif,
+            fontFamily = composeFontFamily,
             fontSize = prefs.fontSizeSp.sp,
             lineHeight = (prefs.fontSizeSp * prefs.lineHeightMultiplier).sp,
-            color = palette.primaryText
+            color = palette.primaryText,
+            textAlign = if (prefs.justifiedAlignment) TextAlign.Justify else TextAlign.Start,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None
+            )
         )
     }
 
@@ -303,162 +454,273 @@ fun ReaderScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(resolvedBackground)
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .navigationBarsPadding()
         ) {
-            ReaderHeaderStrip(
-                chapterTitle = uiState.currentChapterTitle,
-                bookTitle = uiState.book?.title.orEmpty(),
-                palette = palette,
-                horizontalMarginDp = prefs.horizontalMarginDp.dp
-            )
+            val marginPx = with(density) { prefs.horizontalMarginDp.dp.toPx() }
+            val verticalPadPx = with(density) { 4.dp.toPx() }
+            val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.toPx() }
+            val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.toPx() }
+            val widthPx = (with(density) { maxWidth.toPx() } - marginPx * 2f).roundToInt().coerceAtLeast(1)
+            val heightPx = (with(density) { maxHeight.toPx() } - headerHeightPx - footerHeightPx - verticalPadPx * 2f)
+                .roundToInt()
+                .coerceAtLeast(1)
 
-            AnimatedVisibility(visible = uiState.oversizedLineWarningVisible) {
-                Surface(
-                    color = palette.surface,
-                    shape = RoundedCornerShape(10.dp),
+            val spec = remember(
+                widthPx,
+                heightPx,
+                prefs.fontSizeSp,
+                prefs.lineHeightMultiplier,
+                prefs.horizontalMarginDp,
+                prefs.paragraphSpacingDp,
+                prefs.fontFamily,
+                prefs.justifiedAlignment
+            ) {
+                PaginationSpec(
+                    contentWidthPx = widthPx,
+                    contentHeightPx = heightPx,
+                    fontSizeSp = prefs.fontSizeSp,
+                    lineHeightMultiplier = prefs.lineHeightMultiplier,
+                    horizontalMarginDp = prefs.horizontalMarginDp,
+                    paragraphSpacingDp = prefs.paragraphSpacingDp,
+                    fontFamily = prefs.fontFamily,
+                    justifiedAlignment = prefs.justifiedAlignment
+                )
+            }
+
+            val callback = remember(textMeasurer, bodyTextStyle, spec, paragraphSpacingPx, blankLineHeightPx) {
+                ComposeTextMeasureCallback(
+                    textMeasurer = textMeasurer,
+                    bodyTextStyle = bodyTextStyle,
+                    contentWidthPx = spec.contentWidthPx,
+                    contentHeightPx = spec.contentHeightPx,
+                    paragraphSpacingPx = paragraphSpacingPx,
+                    blankLineHeightPx = blankLineHeightPx
+                )
+            }
+
+            LaunchedEffect(spec, callback) {
+                onUpdatePaginationEnv(spec, callback)
+            }
+        }
+
+        when {
+            uiState.isFileMissing || (!uiState.isLoading && uiState.errorMessage != null && uiState.pages.isEmpty()) -> {
+                ReaderErrorView(
+                    message = uiState.errorMessage ?: "无法读取书籍内容",
+                    isFileMissing = uiState.isFileMissing,
+                    palette = palette,
+                    onBack = onBack,
+                    onRemoveMissingBook = onRemoveMissingBook,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = prefs.horizontalMarginDp.dp, vertical = 4.dp)
+                        .fillMaxSize()
+                        .displayCutoutPadding()
+                        .navigationBarsPadding()
+                )
+            }
+            uiState.isLoading && uiState.pages.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = palette.accent)
+                }
+            }
+            else -> {
+                ReaderPageTurner(
+                    uiState = uiState,
+                    palette = palette,
+                    bodyTextStyle = bodyTextStyle,
+                    showPaperTexture = prefs.showPaperTexture && !palette.isEink && prefs.resolvedReaderTheme != ReaderTheme.OLED_BLACK,
+                    showBottomProgressLine = prefs.showBottomProgressLine,
+                    horizontalMarginDp = prefs.horizontalMarginDp.dp,
+                    paragraphSpacingDp = prefs.paragraphSpacingDp.dp,
+                    blankLineHeightDp = blankLineHeightDp,
+                    focusLineMode = prefs.focusLineMode,
+                    pageTurnMode = prefs.pageTurnMode,
+                    volumeKeyPageTurn = prefs.volumeKeyPageTurn,
+                    onUserScrollStateChanged = onUserScrollStateChanged,
+                    onPageSettled = onPageSettled,
+                    onToggleMenu = onToggleMenu,
+                    onTextRangeSelected = onTextRangeSelected,
+                    onExpandSelectionToSentence = onExpandSelectionToSentence,
+                    onQuickHighlight = { colorHex -> onSaveSelectionHighlight(colorHex, null) },
+                    onOpenNoteDialog = { showNoteDialogForSelection = true },
+                    onCopySelection = { text ->
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("InkTrail", text))
+                        onShowStatusMessage("已复制选中文本")
+                        onDismissPendingSelection()
+                    },
+                    onEraseSelectionHighlight = onEraseSelectionHighlight,
+                    onDismissPendingSelection = onDismissPendingSelection,
+                    onTapHighlight = onTapHighlight
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.oversizedLineWarningVisible,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .padding(top = 40.dp)
+        ) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = prefs.horizontalMarginDp.dp, vertical = 4.dp)
+                    .border(1.dp, palette.divider, RoundedCornerShape(10.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "检测到超长无换行单行段落，已自动流式分片以保证流畅阅读。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.secondaryText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismissOversizedLineWarning,
+                        modifier = Modifier.size(24.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "检测到超长无换行单行段落，已自动流式分片以保证流畅阅读。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.secondaryText,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = onDismissOversizedLineWarning,
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭提示",
-                                tint = palette.secondaryText,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = prefs.horizontalMarginDp.dp, vertical = 6.dp)
-            ) {
-                val widthPx = with(density) { maxWidth.toPx().roundToInt() }.coerceAtLeast(1)
-                val heightPx = with(density) { maxHeight.toPx().roundToInt() }.coerceAtLeast(1)
-
-                val spec = remember(
-                    widthPx,
-                    heightPx,
-                    prefs.fontSizeSp,
-                    prefs.lineHeightMultiplier,
-                    prefs.horizontalMarginDp,
-                    prefs.paragraphSpacingDp
-                ) {
-                    PaginationSpec(
-                        contentWidthPx = widthPx,
-                        contentHeightPx = heightPx,
-                        fontSizeSp = prefs.fontSizeSp,
-                        lineHeightMultiplier = prefs.lineHeightMultiplier,
-                        horizontalMarginDp = prefs.horizontalMarginDp,
-                        paragraphSpacingDp = prefs.paragraphSpacingDp
-                    )
-                }
-
-                val callback = remember(textMeasurer, bodyTextStyle, spec, paragraphSpacingPx, blankLineHeightPx) {
-                    ComposeTextMeasureCallback(
-                        textMeasurer = textMeasurer,
-                        bodyTextStyle = bodyTextStyle,
-                        contentWidthPx = spec.contentWidthPx,
-                        contentHeightPx = spec.contentHeightPx,
-                        paragraphSpacingPx = paragraphSpacingPx,
-                        blankLineHeightPx = blankLineHeightPx
-                    )
-                }
-
-                LaunchedEffect(spec, callback) {
-                    onUpdatePaginationEnv(spec, callback)
-                }
-
-                when {
-                    uiState.isFileMissing || (!uiState.isLoading && uiState.errorMessage != null && uiState.pages.isEmpty()) -> {
-                        ReaderErrorView(
-                            message = uiState.errorMessage ?: "无法读取书籍内容",
-                            isFileMissing = uiState.isFileMissing,
-                            palette = palette,
-                            onBack = onBack,
-                            onRemoveMissingBook = onRemoveMissingBook,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    uiState.isLoading && uiState.pages.isEmpty() -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = palette.accent)
-                        }
-                    }
-                    else -> {
-                        ReaderPagerContent(
-                            uiState = uiState,
-                            palette = palette,
-                            bodyTextStyle = bodyTextStyle,
-                            paragraphSpacingDp = prefs.paragraphSpacingDp.dp,
-                            blankLineHeightDp = blankLineHeightDp,
-                            focusLineMode = prefs.focusLineMode,
-                            onUserScrollStateChanged = onUserScrollStateChanged,
-                            onPageSettled = onPageSettled,
-                            onToggleMenu = onToggleMenu,
-                            onTextRangeSelected = onTextRangeSelected,
-                            onTapHighlight = onTapHighlight
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "关闭提示",
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             }
+        }
 
-            ReaderFooterStrip(
-                pageInChapter = uiState.currentPageInChapter + 1,
-                totalPagesInChapter = uiState.currentChapterTotalPages,
-                chapterIndex = uiState.currentChapterIndex + 1,
-                totalChapters = uiState.chapters.size.coerceAtLeast(1),
-                overallProgressPercent = uiState.overallProgressPercent,
-                palette = palette,
-                horizontalMarginDp = prefs.horizontalMarginDp.dp
+        // Left-edge vertical brightness gesture strip
+        if (uiState.activePanel == ReaderPanel.NONE &&
+            uiState.pendingSelection == null &&
+            uiState.editingAnnotation == null
+        ) {
+            val latestBrightness by rememberUpdatedState(
+                if (prefs.readerBrightness < 0f) 0.5f else prefs.readerBrightness
             )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight(0.75f)
+                    .width(28.dp)
+                    .pointerInput(Unit) {
+                        var currentVal = latestBrightness
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                currentVal = latestBrightness
+                                brightnessOverlayValue = currentVal
+                                isAdjustingBrightness = true
+                            },
+                            onDragEnd = {
+                                isAdjustingBrightness = false
+                            },
+                            onDragCancel = {
+                                isAdjustingBrightness = false
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                val delta = -dragAmount / size.height.toFloat().coerceAtLeast(1f)
+                                currentVal = (currentVal + delta * 1.15f).coerceIn(
+                                    ReaderPreferences.MIN_BRIGHTNESS,
+                                    ReaderPreferences.MAX_BRIGHTNESS
+                                )
+                                brightnessOverlayValue = currentVal
+                                onUpdateReaderBrightness(currentVal)
+                            }
+                        )
+                    }
+            )
+        }
+
+        // Brightness feedback HUD
+        AnimatedVisibility(
+            visible = showBrightnessHud,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 84.dp)
+        ) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = if (palette.isEink) 0.dp else 4.dp,
+                modifier = Modifier.border(1.dp, palette.divider, RoundedCornerShape(22.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BrightnessMedium,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(100.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(palette.inactiveTrack)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(brightnessOverlayValue.coerceIn(0.05f, 1f))
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(palette.accent)
+                        )
+                    }
+                    Text(
+                        text = "${(brightnessOverlayValue * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.primaryText,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         ReaderOverlayBars(
             visible = uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
             bookTitle = uiState.book?.title.orEmpty(),
             chapterTitle = uiState.currentChapterTitle,
+            chapters = uiState.chapters,
+            currentChapterIndex = uiState.currentChapterIndex,
             chapterProgressLabel = "第 ${uiState.currentChapterIndex + 1}/${uiState.chapters.size.coerceAtLeast(1)} 章 · 本章 ${uiState.currentPageInChapter + 1}/${uiState.currentChapterTotalPages} 页",
             hasPrevChapter = uiState.currentChapterIndex > 0,
             hasNextChapter = uiState.currentChapterIndex + 1 < uiState.chapters.size,
             isBookmarked = uiState.isCurrentChapterBookmarked,
             focusLineEnabled = prefs.focusLineMode,
-            activeTheme = prefs.theme,
+            activeTheme = prefs.resolvedReaderTheme,
+            jumpReturnAnchor = uiState.jumpReturnAnchor,
             palette = palette,
             onBack = onBack,
             onPreviousChapter = onPreviousChapter,
             onNextChapter = onNextChapter,
+            onScrubToChapter = onScrubToChapter,
+            onReturnToPreviousPosition = onReturnToPreviousPosition,
+            onDismissJumpReturnAnchor = onDismissJumpReturnAnchor,
             onOpenSearchSheet = onOpenSearchSheet,
             onToggleBookmark = onToggleBookmark,
             onOpenAnnotationsSheet = onOpenAnnotationsSheet,
@@ -487,12 +749,21 @@ fun ReaderScreen(
             onUpdateHorizontalMargin = onUpdateHorizontalMargin,
             onUpdateParagraphSpacing = onUpdateParagraphSpacing,
             onUpdateTheme = onUpdateTheme,
+            onUpdateFontFamily = onUpdateFontFamily,
+            onUpdatePageTurnMode = onUpdatePageTurnMode,
+            onUpdateReaderBrightness = onUpdateReaderBrightness,
+            onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
+            onUpdateJustifiedAlignment = onUpdateJustifiedAlignment,
+            onUpdateShowPaperTexture = onUpdateShowPaperTexture,
+            onUpdateShowBottomProgressLine = onUpdateShowBottomProgressLine,
             onUpdateCleanerEnabled = onUpdateCleanerEnabled,
             onUpdateMergeBlankLines = onUpdateMergeBlankLines,
             onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
             onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
             onUpdateNormalizeParagraphIndent = onUpdateNormalizeParagraphIndent,
             onUpdateFocusLineMode = onUpdateFocusLineMode,
+            onUpdateEinkMode = onUpdateEinkMode,
+            onUpdateUseDynamicColor = onUpdateUseDynamicColor,
             onDismiss = onClosePanel
         )
 
@@ -525,20 +796,18 @@ fun ReaderScreen(
             onDismiss = onClosePanel
         )
 
-        uiState.pendingSelection?.let { selection ->
-            val chapterHighlights = uiState.highlightsByChapter[selection.chapterIndex].orEmpty()
-            val hasOverlap = chapterHighlights.any {
-                it.endOffset > selection.startOffset && selection.endOffset > it.startOffset
+        if (showNoteDialogForSelection) {
+            uiState.pendingSelection?.let { selection ->
+                AddNoteForSelectionDialog(
+                    selection = selection,
+                    palette = palette,
+                    onSaveHighlightWithNote = { colorHex, note ->
+                        showNoteDialogForSelection = false
+                        onSaveSelectionHighlight(colorHex, note)
+                    },
+                    onDismiss = { showNoteDialogForSelection = false }
+                )
             }
-            TextSelectionActionDialog(
-                selection = selection,
-                hasOverlapWithExisting = hasOverlap,
-                palette = palette,
-                onSaveHighlight = onSaveSelectionHighlight,
-                onEraseSelection = onEraseSelectionHighlight,
-                onExpandToSentence = onExpandSelectionToSentence,
-                onDismiss = onDismissPendingSelection
-            )
         }
 
         uiState.editingAnnotation?.let { annotation ->
@@ -561,6 +830,34 @@ fun ReaderScreen(
     }
 }
 
+@Composable
+private fun PaperGrainOverlay(isDark: Boolean) {
+    val specks = remember {
+        val list = ArrayList<Triple<Float, Float, Float>>(180)
+        var seed = 1337L
+        repeat(180) {
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val fx = (seed % 1000L) / 1000f
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val fy = (seed % 1000L) / 1000f
+            seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+            val r = 0.8f + (seed % 14L) / 10f
+            list.add(Triple(fx, fy, r))
+        }
+        list
+    }
+    val grainColor = if (isDark) Color.White.copy(alpha = 0.024f) else Color(0xFF4A3D2C).copy(alpha = 0.028f)
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        for ((fx, fy, radius) in specks) {
+            drawCircle(
+                color = grainColor,
+                radius = radius,
+                center = Offset(fx * size.width, fy * size.height)
+            )
+        }
+    }
+}
+
 private data class PageLineLocation(
     val paragraphIndex: Int,
     val localLineIndex: Int,
@@ -572,102 +869,462 @@ private data class PageLineLocation(
     val lineBottomLocal: Float
 )
 
+private val READER_HEADER_STRIP_HEIGHT_DP = 36.dp
+private val READER_FOOTER_STRIP_HEIGHT_DP = 34.dp
+
 @Composable
-private fun ReaderPagerContent(
+private fun ReaderPageTurner(
     uiState: ReaderUiState,
     palette: ReaderPalette,
     bodyTextStyle: TextStyle,
+    showPaperTexture: Boolean,
+    showBottomProgressLine: Boolean,
+    horizontalMarginDp: Dp,
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
+    pageTurnMode: PageTurnMode,
+    volumeKeyPageTurn: Boolean,
     onUserScrollStateChanged: (Boolean) -> Unit,
     onPageSettled: (ReaderPageItem) -> Unit,
     onToggleMenu: () -> Unit,
     onTextRangeSelected: (chapterIndex: Int, startOffset: Int, endOffset: Int) -> Unit,
+    onExpandSelectionToSentence: () -> Unit,
+    onQuickHighlight: (Long) -> Unit,
+    onOpenNoteDialog: () -> Unit,
+    onCopySelection: (String) -> Unit,
+    onEraseSelectionHighlight: () -> Unit,
+    onDismissPendingSelection: () -> Unit,
     onTapHighlight: (HighlightRange) -> Unit
 ) {
     val pages = uiState.pages
     if (pages.isEmpty()) return
 
-    val pagerState = rememberPagerState(
-        initialPage = uiState.targetPagerIndex.coerceIn(0, pages.lastIndex),
-        pageCount = { pages.size }
-    )
     val coroutineScope = rememberCoroutineScope()
     val latestPages by rememberUpdatedState(pages)
+    val latestMode by rememberUpdatedState(pageTurnMode)
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
-    val lastSyncedGeneration = remember { mutableLongStateOf(-1L) }
+    val latestOnScrollState by rememberUpdatedState(onUserScrollStateChanged)
+    val bookTitle = uiState.book?.title.orEmpty()
+    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+    val volumeInterceptor = LocalVolumeKeyInterceptor.current
+    val canInterceptVolume = volumeKeyPageTurn &&
+        uiState.activePanel == ReaderPanel.NONE &&
+        uiState.pendingSelection == null &&
+        uiState.editingAnnotation == null
+    val canSwipePages = uiState.activePanel == ReaderPanel.NONE &&
+        uiState.pendingSelection == null &&
+        uiState.editingAnnotation == null
 
-    SideEffect {
-        if (lastSyncedGeneration.longValue != uiState.windowGeneration) {
-            lastSyncedGeneration.longValue = uiState.windowGeneration
-            val target = uiState.targetPagerIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-            if (!pagerState.isScrollInProgress && pagerState.currentPage != target) {
-                pagerState.requestScrollToPage(target)
-            }
+    if (pageTurnMode == PageTurnMode.SLIDE) {
+        val pagerState = rememberPagerState(
+            initialPage = uiState.targetPagerIndex.coerceIn(0, pages.lastIndex),
+            pageCount = { latestPages.size }
+        )
+        var lastSyncedGen by remember { mutableLongStateOf(uiState.windowGeneration) }
+        var pendingGenSync by remember { mutableStateOf(false) }
+
+        if (lastSyncedGen != uiState.windowGeneration) {
+            lastSyncedGen = uiState.windowGeneration
+            pendingGenSync = true
         }
-    }
 
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collect { scrolling ->
-                onUserScrollStateChanged(scrolling)
+        val latestTargetPagerIndex by rememberUpdatedState(uiState.targetPagerIndex)
+        LaunchedEffect(lastSyncedGen) {
+            val target = latestTargetPagerIndex.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
             }
-    }
+            pendingGenSync = false
+        }
 
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collect { (settledIndex, scrolling) ->
-                if (!scrolling && settledIndex in latestPages.indices) {
-                    latestOnPageSettled(latestPages[settledIndex])
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { scrolling ->
+                    latestOnScrollState(scrolling)
+                }
+        }
+
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
+                .collect { (settled, scrolling) ->
+                    if (!scrolling && !pendingGenSync) {
+                        latestPages.getOrNull(settled)?.let { latestOnPageSettled(it) }
+                    }
+                }
+        }
+
+        DisposableEffect(volumeInterceptor, canInterceptVolume) {
+            if (volumeInterceptor != null && canInterceptVolume) {
+                volumeInterceptor.handler = { keyCode ->
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_VOLUME_UP -> {
+                            val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                            if (prev != pagerState.currentPage) {
+                                coroutineScope.launch { pagerState.animateScrollToPage(prev) }
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                            val next = (pagerState.currentPage + 1).coerceAtMost((latestPages.size - 1).coerceAtLeast(0))
+                            if (next != pagerState.currentPage) {
+                                coroutineScope.launch { pagerState.animateScrollToPage(next) }
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            } else if (volumeInterceptor != null) {
+                volumeInterceptor.handler = null
+            }
+            onDispose {
+                if (volumeInterceptor != null) {
+                    volumeInterceptor.handler = null
                 }
             }
-    }
-
-    HorizontalPager(
-        state = pagerState,
-        key = { index -> latestPages.getOrNull(index)?.stableKey ?: "page-$index" },
-        modifier = Modifier.fillMaxSize()
-    ) { pageIndex ->
-        val pageItem = pages.getOrNull(pageIndex) ?: return@HorizontalPager
-        val chapterHighlights = uiState.highlightsByChapter[pageItem.chapterIndex].orEmpty()
-        val activePendingSelection = uiState.pendingSelection?.takeIf {
-            it.chapterIndex == pageItem.chapterIndex
         }
 
-        ReaderPageCanvas(
-            pageItem = pageItem,
-            pageIndexInPager = pageIndex,
-            totalPagerCount = pages.size,
-            pagerState = pagerState,
-            palette = palette,
-            bodyTextStyle = bodyTextStyle,
-            paragraphSpacingDp = paragraphSpacingDp,
-            blankLineHeightDp = blankLineHeightDp,
-            focusLineMode = focusLineMode,
-            chapterHighlights = chapterHighlights,
-            pendingSelection = activePendingSelection,
-            showFocusStepper = focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
-            onToggleMenu = onToggleMenu,
-            onAnimateToPage = { target ->
-                coroutineScope.launch { pagerState.animateScrollToPage(target) }
-            },
-            onTextRangeSelected = onTextRangeSelected,
-            onTapHighlight = onTapHighlight
-        )
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            userScrollEnabled = canSwipePages,
+            key = { idx -> pages.getOrNull(idx)?.stableKey ?: idx },
+            modifier = Modifier.fillMaxSize()
+        ) { idx ->
+            val item = pages.getOrNull(idx) ?: return@HorizontalPager
+            val isActive = idx == pagerState.currentPage
+            ReaderPageCanvas(
+                pageItem = item,
+                bookTitle = bookTitle,
+                totalChapters = totalChapters,
+                pageIndexInPager = idx,
+                totalPagerCount = pages.size,
+                palette = palette,
+                bodyTextStyle = bodyTextStyle,
+                showPaperTexture = showPaperTexture,
+                showBottomProgressLine = showBottomProgressLine,
+                horizontalMarginDp = horizontalMarginDp,
+                paragraphSpacingDp = paragraphSpacingDp,
+                blankLineHeightDp = blankLineHeightDp,
+                focusLineMode = focusLineMode,
+                chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
+                pendingSelection = if (isActive) {
+                    uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
+                } else null,
+                showFocusStepper = isActive && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
+                onToggleMenu = onToggleMenu,
+                onAnimateToPage = { target ->
+                    val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+                    if (clamped != pagerState.currentPage) {
+                        coroutineScope.launch { pagerState.animateScrollToPage(clamped) }
+                    }
+                },
+                onTextRangeSelected = onTextRangeSelected,
+                onExpandSelectionToSentence = onExpandSelectionToSentence,
+                onQuickHighlight = onQuickHighlight,
+                onOpenNoteDialog = onOpenNoteDialog,
+                onCopySelection = onCopySelection,
+                onEraseSelectionHighlight = onEraseSelectionHighlight,
+                onDismissPendingSelection = onDismissPendingSelection,
+                onTapHighlight = onTapHighlight
+            )
+        }
+        return
+    }
+
+    var currentIndex by remember { mutableIntStateOf(uiState.targetPagerIndex.coerceIn(0, pages.lastIndex)) }
+    var lastSyncedGen by remember { mutableLongStateOf(uiState.windowGeneration) }
+    var containerWidthPx by remember { mutableFloatStateOf(1f) }
+    val animOffsetPx = remember { Animatable(0f) }
+    var manualDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isAnimatingTurn by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    // Synchronous generation sync prevents 1-frame stale chapter flashes on window rebuilds.
+    if (lastSyncedGen != uiState.windowGeneration) {
+        lastSyncedGen = uiState.windowGeneration
+        if (!isAnimatingTurn && !isDragging) {
+            currentIndex = uiState.targetPagerIndex.coerceIn(0, pages.lastIndex)
+        }
+    }
+
+    val safeIndex = currentIndex.coerceIn(0, pages.lastIndex)
+
+    fun turnToPage(targetIdx: Int) {
+        val clamped = targetIdx.coerceIn(0, latestPages.lastIndex)
+        if (clamped == safeIndex || isAnimatingTurn) return
+
+        if (latestMode == PageTurnMode.NONE) {
+            currentIndex = clamped
+            manualDragOffsetPx = 0f
+            coroutineScope.launch { animOffsetPx.snapTo(0f) }
+            latestPages.getOrNull(clamped)?.let { latestOnPageSettled(it) }
+            return
+        }
+
+        val goingNext = clamped > safeIndex
+        val width = containerWidthPx.coerceAtLeast(1f)
+        coroutineScope.launch {
+            isAnimatingTurn = true
+            latestOnScrollState(true)
+            try {
+                animOffsetPx.snapTo(0f)
+                animOffsetPx.animateTo(
+                    targetValue = if (goingNext) -width else width,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                )
+                currentIndex = clamped
+                animOffsetPx.snapTo(0f)
+                latestPages.getOrNull(clamped)?.let { latestOnPageSettled(it) }
+            } finally {
+                isAnimatingTurn = false
+                latestOnScrollState(false)
+            }
+        }
+    }
+
+    DisposableEffect(volumeInterceptor, canInterceptVolume, safeIndex, pages.size, pageTurnMode) {
+        if (volumeInterceptor != null && canInterceptVolume) {
+            volumeInterceptor.handler = { keyCode ->
+                when (keyCode) {
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        turnToPage(safeIndex - 1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        turnToPage(safeIndex + 1)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        } else if (volumeInterceptor != null) {
+            volumeInterceptor.handler = null
+        }
+        onDispose {
+            if (volumeInterceptor != null) {
+                volumeInterceptor.handler = null
+            }
+        }
+    }
+
+    @Composable
+    fun RenderFullPage(idx: Int, active: Boolean) {
+        val item = pages[idx]
+        key(item.stableKey) {
+            ReaderPageCanvas(
+                pageItem = item,
+                bookTitle = bookTitle,
+                totalChapters = totalChapters,
+                pageIndexInPager = idx,
+                totalPagerCount = pages.size,
+                palette = palette,
+                bodyTextStyle = bodyTextStyle,
+                showPaperTexture = showPaperTexture,
+                showBottomProgressLine = showBottomProgressLine,
+                horizontalMarginDp = horizontalMarginDp,
+                paragraphSpacingDp = paragraphSpacingDp,
+                blankLineHeightDp = blankLineHeightDp,
+                focusLineMode = focusLineMode,
+                chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
+                pendingSelection = if (active) {
+                    uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
+                } else null,
+                showFocusStepper = active && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
+                onToggleMenu = onToggleMenu,
+                onAnimateToPage = { target -> turnToPage(target) },
+                onTextRangeSelected = onTextRangeSelected,
+                onExpandSelectionToSentence = onExpandSelectionToSentence,
+                onQuickHighlight = onQuickHighlight,
+                onOpenNoteDialog = onOpenNoteDialog,
+                onCopySelection = onCopySelection,
+                onEraseSelectionHighlight = onEraseSelectionHighlight,
+                onDismissPendingSelection = onDismissPendingSelection,
+                onTapHighlight = onTapHighlight
+            )
+        }
+    }
+
+    val offsetVal = if (isDragging) manualDragOffsetPx else animOffsetPx.value
+    var noneDragAccumPx by remember(safeIndex, pageTurnMode) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { containerWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(safeIndex, pages.size, pageTurnMode, canSwipePages) {
+                if (!canSwipePages) return@pointerInput
+                val velocityTracker = VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        isDragging = true
+                        manualDragOffsetPx = if (isAnimatingTurn) animOffsetPx.value else 0f
+                        noneDragAccumPx = 0f
+                        velocityTracker.resetTracking()
+                        latestOnScrollState(true)
+                    },
+                    onDragCancel = {
+                        val startSnap = manualDragOffsetPx
+                        isDragging = false
+                        noneDragAccumPx = 0f
+                        coroutineScope.launch {
+                            animOffsetPx.snapTo(startSnap)
+                            animOffsetPx.animateTo(0f, tween(160))
+                            latestOnScrollState(false)
+                        }
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        val width = containerWidthPx.coerceAtLeast(1f)
+                        val vx = velocityTracker.calculateVelocity().x
+                        if (latestMode == PageTurnMode.NONE) {
+                            val cur = noneDragAccumPx
+                            noneDragAccumPx = 0f
+                            val nextIdx = when {
+                                (cur < -width * 0.12f || vx < -450f) && safeIndex + 1 < latestPages.size -> safeIndex + 1
+                                (cur > width * 0.12f || vx > 450f) && safeIndex > 0 -> safeIndex - 1
+                                else -> null
+                            }
+                            if (nextIdx != null) {
+                                currentIndex = nextIdx
+                                latestPages.getOrNull(nextIdx)?.let { latestOnPageSettled(it) }
+                            }
+                            latestOnScrollState(false)
+                            return@detectHorizontalDragGestures
+                        }
+
+                        val cur = manualDragOffsetPx
+                        coroutineScope.launch {
+                            isAnimatingTurn = true
+                            try {
+                                animOffsetPx.snapTo(cur)
+                                when {
+                                    (cur < -width * 0.18f || vx < -500f) && safeIndex + 1 < latestPages.size -> {
+                                        animOffsetPx.animateTo(-width, tween(200, easing = FastOutSlowInEasing))
+                                        val nextIdx = safeIndex + 1
+                                        currentIndex = nextIdx
+                                        animOffsetPx.snapTo(0f)
+                                        latestPages.getOrNull(nextIdx)?.let { latestOnPageSettled(it) }
+                                    }
+                                    (cur > width * 0.18f || vx > 500f) && safeIndex > 0 -> {
+                                        animOffsetPx.animateTo(width, tween(200, easing = FastOutSlowInEasing))
+                                        val prevIdx = safeIndex - 1
+                                        currentIndex = prevIdx
+                                        animOffsetPx.snapTo(0f)
+                                        latestPages.getOrNull(prevIdx)?.let { latestOnPageSettled(it) }
+                                    }
+                                    else -> {
+                                        animOffsetPx.animateTo(0f, tween(180))
+                                    }
+                                }
+                            } finally {
+                                isAnimatingTurn = false
+                                latestOnScrollState(false)
+                            }
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        if (latestMode == PageTurnMode.NONE) {
+                            noneDragAccumPx += dragAmount
+                            return@detectHorizontalDragGestures
+                        }
+                        val width = containerWidthPx.coerceAtLeast(1f)
+                        val minDrag = if (safeIndex + 1 < latestPages.size) -width else 0f
+                        val maxDrag = if (safeIndex > 0) width else 0f
+                        manualDragOffsetPx = (manualDragOffsetPx + dragAmount).coerceIn(minDrag, maxDrag)
+                    }
+                )
+            }
+    ) {
+        when (pageTurnMode) {
+            PageTurnMode.NONE -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RenderFullPage(safeIndex, active = true)
+                }
+            }
+
+            PageTurnMode.COVER -> {
+                val underIndex: Int?
+                val overIndex: Int
+                val overTranslationX: Float
+                when {
+                    offsetVal < -0.5f && safeIndex + 1 < pages.size -> {
+                        underIndex = safeIndex
+                        overIndex = safeIndex + 1
+                        overTranslationX = (containerWidthPx + offsetVal).coerceAtLeast(0f)
+                    }
+                    offsetVal > 0.5f && safeIndex > 0 -> {
+                        underIndex = safeIndex - 1
+                        overIndex = safeIndex
+                        overTranslationX = offsetVal.coerceAtLeast(0f)
+                    }
+                    else -> {
+                        underIndex = null
+                        overIndex = safeIndex
+                        overTranslationX = 0f
+                    }
+                }
+
+                if (underIndex != null) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        RenderFullPage(underIndex, active = false)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { translationX = overTranslationX }
+                        .drawWithContent {
+                            drawContent()
+                            if (underIndex != null && overTranslationX > 0.5f && overTranslationX < size.width - 0.5f) {
+                                if (palette.isEink) {
+                                    drawLine(
+                                        color = Color.Black,
+                                        start = Offset(0f, 0f),
+                                        end = Offset(0f, size.height),
+                                        strokeWidth = 1.5.dp.toPx()
+                                    )
+                                } else {
+                                    val shadowW = 16.dp.toPx()
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.16f)),
+                                            startX = -shadowW,
+                                            endX = 0f
+                                        ),
+                                        topLeft = Offset(-shadowW, 0f),
+                                        size = Size(shadowW, size.height)
+                                    )
+                                }
+                            }
+                        }
+                ) {
+                    RenderFullPage(overIndex, active = underIndex == null)
+                }
+            }
+
+            PageTurnMode.SLIDE -> Unit
+        }
     }
 }
 
 @Composable
 private fun ReaderPageCanvas(
     pageItem: ReaderPageItem,
+    bookTitle: String,
+    totalChapters: Int,
     pageIndexInPager: Int,
     totalPagerCount: Int,
-    pagerState: PagerState,
     palette: ReaderPalette,
     bodyTextStyle: TextStyle,
+    showPaperTexture: Boolean,
+    showBottomProgressLine: Boolean,
+    horizontalMarginDp: Dp,
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
@@ -677,6 +1334,12 @@ private fun ReaderPageCanvas(
     onToggleMenu: () -> Unit,
     onAnimateToPage: (Int) -> Unit,
     onTextRangeSelected: (chapterIndex: Int, startOffset: Int, endOffset: Int) -> Unit,
+    onExpandSelectionToSentence: () -> Unit,
+    onQuickHighlight: (Long) -> Unit,
+    onOpenNoteDialog: () -> Unit,
+    onCopySelection: (String) -> Unit,
+    onEraseSelectionHighlight: () -> Unit,
+    onDismissPendingSelection: () -> Unit,
     onTapHighlight: (HighlightRange) -> Unit
 ) {
     val paragraphs = remember(pageItem.stableKey) {
@@ -687,14 +1350,27 @@ private fun ReaderPageCanvas(
     var focusedLineIndex by remember(pageItem.stableKey) { mutableIntStateOf(0) }
     var liveDragSelection by remember(pageItem.stableKey) { mutableStateOf<Pair<Int, Int>?>(null) }
     var dragOriginChapterOffset by remember(pageItem.stableKey) { mutableIntStateOf(-1) }
+    var bodyHeightPx by remember { mutableIntStateOf(0) }
+    var rootWindowPos by remember { mutableStateOf(Offset.Zero) }
+    var textWindowPos by remember { mutableStateOf(Offset.Zero) }
 
+    val latestPageIndex by rememberUpdatedState(pageIndexInPager)
+    val latestTotalPagerCount by rememberUpdatedState(totalPagerCount)
     val latestHighlights by rememberUpdatedState(chapterHighlights)
     val latestOnTapHighlight by rememberUpdatedState(onTapHighlight)
     val latestOnTextRangeSelected by rememberUpdatedState(onTextRangeSelected)
+    val latestPendingSelection by rememberUpdatedState(pendingSelection)
+    val latestOnDismissSelection by rememberUpdatedState(onDismissPendingSelection)
 
-    fun resolveChapterOffsetAt(pos: Offset, strictHitBox: Boolean = false): Int? {
+    fun resolveChapterOffsetAt(canvasPos: Offset, strictHitBox: Boolean = false): Int? {
         val nonBlankIndices = paragraphs.indices.filter { !paragraphs[it].isBlankLine && paragraphLayouts[it] != null }
         if (nonBlankIndices.isEmpty()) return null
+
+        val contentOrigin = textWindowPos - rootWindowPos
+        val pos = Offset(
+            x = canvasPos.x - contentOrigin.x,
+            y = canvasPos.y - contentOrigin.y
+        )
 
         var targetIdx = -1
         var bestDist = Float.MAX_VALUE
@@ -771,11 +1447,55 @@ private fun ReaderPageCanvas(
     val selectionHighlightSpan = liveDragSelection
         ?: pendingSelection?.let { it.startOffset to it.endOffset }
 
+    val selectionBoundsY = remember(
+        pendingSelection,
+        paragraphs,
+        paragraphLayouts.toMap(),
+        paragraphTopOffsets.toMap()
+    ) {
+        val sel = pendingSelection ?: return@remember null
+        var minTop = Float.MAX_VALUE
+        var maxBottom = 0f
+        paragraphs.forEachIndexed { idx, para ->
+            if (para.isBlankLine) return@forEachIndexed
+            val paraStart = pageItem.slice.startCharOffset + para.startOffsetInSlice
+            val paraEnd = paraStart + para.text.length
+            if (sel.endOffset <= paraStart || sel.startOffset >= paraEnd) return@forEachIndexed
+            val layout = paragraphLayouts[idx] ?: return@forEachIndexed
+            val paraTop = paragraphTopOffsets[idx] ?: 0f
+            val localStart = (sel.startOffset - paraStart).coerceIn(0, (para.text.length - 1).coerceAtLeast(0))
+            val localEnd = (sel.endOffset - paraStart - 1).coerceIn(localStart, (para.text.length - 1).coerceAtLeast(0))
+            val startLine = layout.getLineForOffset(localStart)
+            val endLine = layout.getLineForOffset(localEnd)
+            minTop = minOf(minTop, paraTop + layout.getLineTop(startLine))
+            maxBottom = maxOf(maxBottom, paraTop + layout.getLineBottom(endLine))
+        }
+        if (minTop < Float.MAX_VALUE) minTop to maxBottom else null
+    }
+
+    val hasOverlapWithExisting = remember(pendingSelection, chapterHighlights) {
+        val sel = pendingSelection ?: return@remember false
+        chapterHighlights.any { it.endOffset > sel.startOffset && sel.endOffset > it.startOffset }
+    }
+
+    val pageChapterRatio = (pageItem.pageInChapter + 1).toFloat() /
+        pageItem.totalPagesInChapter.coerceAtLeast(1).toFloat()
+    val pageOverallFraction = ((pageItem.chapterIndex + pageChapterRatio) / totalChapters.toFloat())
+        .coerceIn(0f, 1f)
+    val pageOverallPercent = (pageOverallFraction * 100f).toInt()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(pagerState, totalPagerCount, pageItem.stableKey) {
+            .background(palette.background)
+            .onGloballyPositioned { rootWindowPos = it.positionInWindow() }
+            .pointerInput(pageItem.stableKey) {
                 detectTapGestures { offset ->
+                    if (latestPendingSelection != null) {
+                        latestOnDismissSelection()
+                        return@detectTapGestures
+                    }
+
                     val tappedChapterOffset = resolveChapterOffsetAt(offset, strictHitBox = true)
                     val hitHighlight = if (tappedChapterOffset != null) {
                         latestHighlights.firstOrNull {
@@ -790,13 +1510,13 @@ private fun ReaderPageCanvas(
 
                     val width = size.width.toFloat().coerceAtLeast(1f)
                     when {
-                        offset.x < width * 0.25f -> {
-                            val prev = pagerState.currentPage - 1
+                        offset.x < width * 0.28f -> {
+                            val prev = latestPageIndex - 1
                             if (prev >= 0) onAnimateToPage(prev)
                         }
-                        offset.x > width * 0.75f -> {
-                            val next = pagerState.currentPage + 1
-                            if (next < totalPagerCount) onAnimateToPage(next)
+                        offset.x > width * 0.72f -> {
+                            val next = latestPageIndex + 1
+                            if (next < latestTotalPagerCount) onAnimateToPage(next)
                         }
                         else -> onToggleMenu()
                     }
@@ -854,7 +1574,7 @@ private fun ReaderPageCanvas(
                 if (!focusLineMode) return@pointerInput
                 detectVerticalDragGestures { change, _ ->
                     if (pageLines.isEmpty()) return@detectVerticalDragGestures
-                    val y = change.position.y
+                    val y = change.position.y - (textWindowPos.y - rootWindowPos.y)
                     val matched = pageLines.indexOfFirst { y <= it.lineBottomInParent }
                     val newIdx = if (matched >= 0) matched else pageLines.lastIndex
                     if (newIdx != focusedLineIndex) {
@@ -863,120 +1583,334 @@ private fun ReaderPageCanvas(
                 }
             }
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            paragraphs.forEachIndexed { idx, para ->
-                if (para.isBlankLine) {
-                    Spacer(modifier = Modifier.height(blankLineHeightDp))
-                } else {
-                    val isFocusPara = focusLineMode && activeFocusRef?.paragraphIndex == idx
-                    val paraChapterStart = pageItem.slice.startCharOffset + para.startOffsetInSlice
-                    val annotatedText = remember(
-                        para.text,
-                        paraChapterStart,
-                        focusLineMode,
-                        isFocusPara,
-                        activeFocusRef,
-                        chapterHighlights,
-                        selectionHighlightSpan,
-                        palette
-                    ) {
-                        buildParagraphAnnotatedString(
-                            raw = para.text,
-                            paraChapterStart = paraChapterStart,
-                            chapterHighlights = chapterHighlights,
-                            selectionSpan = selectionHighlightSpan,
-                            focusLineMode = focusLineMode,
-                            activeRef = if (isFocusPara) activeFocusRef else null,
-                            palette = palette
-                        )
-                    }
-
-                    Text(
-                        text = annotatedText,
-                        style = bodyTextStyle,
-                        onTextLayout = { layout -> paragraphLayouts[idx] = layout },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                paragraphTopOffsets[idx] = coords.positionInParent().y
-                            }
-                            .drawBehind {
-                                if (isFocusPara && activeFocusRef != null) {
-                                    val padX = 6.dp.toPx()
-                                    val top = activeFocusRef.lineTopLocal
-                                    val height = (activeFocusRef.lineBottomLocal - top).coerceAtLeast(1f)
-                                    drawRoundRect(
-                                        color = palette.focusLineBackground,
-                                        topLeft = Offset(-padX, top),
-                                        size = Size(size.width + padX * 2f, height),
-                                        cornerRadius = CornerRadius(6.dp.toPx())
-                                    )
-                                }
-                            }
-                    )
-                    if (idx < paragraphs.lastIndex) {
-                        Spacer(modifier = Modifier.height(paragraphSpacingDp))
-                    }
-                }
-            }
+        if (showPaperTexture) {
+            PaperGrainOverlay(isDark = palette.theme.isDark)
         }
 
-        if (showFocusStepper && pageLines.isNotEmpty()) {
-            Surface(
-                color = palette.surface.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(20.dp),
-                tonalElevation = 4.dp,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .navigationBarsPadding()
+        ) {
+            ReaderHeaderStrip(
+                chapterTitle = pageItem.chapterTitle,
+                bookTitle = bookTitle,
+                palette = palette,
+                horizontalMarginDp = horizontalMarginDp
+            )
+
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (safeFocusedLineIdx > 0) {
-                                focusedLineIndex = safeFocusedLineIdx - 1
-                            } else if (pageIndexInPager > 0) {
-                                onAnimateToPage(pageIndexInPager - 1)
-                            }
-                        },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowUp,
-                            contentDescription = "上一行",
-                            tint = palette.primaryText,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalMarginDp, vertical = 4.dp)
+                    .onGloballyPositioned { coords ->
+                        bodyHeightPx = coords.size.height
+                        textWindowPos = coords.positionInWindow()
                     }
-                    Text(
-                        text = "焦点行 ${safeFocusedLineIdx + 1}/${pageLines.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.secondaryText,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                    IconButton(
-                        onClick = {
-                            if (safeFocusedLineIdx + 1 < pageLines.size) {
-                                focusedLineIndex = safeFocusedLineIdx + 1
-                            } else if (pageIndexInPager + 1 < totalPagerCount) {
-                                onAnimateToPage(pageIndexInPager + 1)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    paragraphs.forEachIndexed { idx, para ->
+                        if (para.isBlankLine) {
+                            Spacer(modifier = Modifier.height(blankLineHeightDp))
+                        } else {
+                            val focusRef = if (focusLineMode && activeFocusRef?.paragraphIndex == idx) {
+                                activeFocusRef
+                            } else null
+                            val paraChapterStart = pageItem.slice.startCharOffset + para.startOffsetInSlice
+                            val annotatedText = remember(
+                                para.text,
+                                paraChapterStart,
+                                focusLineMode,
+                                focusRef,
+                                chapterHighlights,
+                                selectionHighlightSpan,
+                                palette
+                            ) {
+                                buildParagraphAnnotatedString(
+                                    raw = para.text,
+                                    paraChapterStart = paraChapterStart,
+                                    chapterHighlights = chapterHighlights,
+                                    selectionSpan = selectionHighlightSpan,
+                                    focusLineMode = focusLineMode,
+                                    activeRef = focusRef,
+                                    palette = palette
+                                )
                             }
-                        },
-                        modifier = Modifier.size(34.dp)
+
+                            Text(
+                                text = annotatedText,
+                                style = bodyTextStyle,
+                                onTextLayout = { layout -> paragraphLayouts[idx] = layout },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        paragraphTopOffsets[idx] = coords.positionInParent().y
+                                    }
+                                    .drawBehind {
+                                        if (focusRef != null) {
+                                            val padX = 6.dp.toPx()
+                                            val top = focusRef.lineTopLocal
+                                            val height = (focusRef.lineBottomLocal - top).coerceAtLeast(1f)
+                                            drawRoundRect(
+                                                color = palette.focusLineBackground,
+                                                topLeft = Offset(-padX, top),
+                                                size = Size(size.width + padX * 2f, height),
+                                                cornerRadius = CornerRadius(6.dp.toPx())
+                                            )
+                                        }
+                                    }
+                            )
+                            if (idx < paragraphs.lastIndex) {
+                                Spacer(modifier = Modifier.height(paragraphSpacingDp))
+                            }
+                        }
+                    }
+                }
+
+                // Non-blocking floating selection action capsule
+                val sel = pendingSelection
+                if (sel != null && selectionBoundsY != null && bodyHeightPx > 0) {
+                    val density = LocalDensity.current
+                    val barHeightPx = with(density) { 86.dp.toPx() }
+                    val gapPx = with(density) { 10.dp.toPx() }
+                    val (selTop, selBottom) = selectionBoundsY
+                    val targetY = if (selTop > barHeightPx + gapPx) {
+                        (selTop - barHeightPx - gapPx).roundToInt()
+                    } else {
+                        (selBottom + gapPx).roundToInt().coerceAtMost((bodyHeightPx - barHeightPx.roundToInt()).coerceAtLeast(0))
+                    }
+
+                    FloatingSelectionToolbar(
+                        hasOverlapWithExisting = hasOverlapWithExisting,
+                        palette = palette,
+                        onQuickHighlight = onQuickHighlight,
+                        onExpandToSentence = onExpandSelectionToSentence,
+                        onOpenNoteDialog = onOpenNoteDialog,
+                        onCopy = { onCopySelection(sel.selectedText) },
+                        onErase = onEraseSelectionHighlight,
+                        onDismiss = onDismissPendingSelection,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset { IntOffset(0, targetY) }
+                    )
+                }
+
+                if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
+                    Surface(
+                        color = palette.surface,
+                        shape = RoundedCornerShape(20.dp),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = "下一行",
-                            tint = palette.primaryText,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (safeFocusedLineIdx > 0) {
+                                        focusedLineIndex = safeFocusedLineIdx - 1
+                                    } else if (pageIndexInPager > 0) {
+                                        onAnimateToPage(pageIndexInPager - 1)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowUp,
+                                    contentDescription = "上一行",
+                                    tint = palette.primaryText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                text = "焦点行 ${safeFocusedLineIdx + 1}/${pageLines.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.secondaryText,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (safeFocusedLineIdx + 1 < pageLines.size) {
+                                        focusedLineIndex = safeFocusedLineIdx + 1
+                                    } else if (pageIndexInPager + 1 < totalPagerCount) {
+                                        onAnimateToPage(pageIndexInPager + 1)
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "下一行",
+                                    tint = palette.primaryText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            ReaderFooterStrip(
+                pageInChapter = pageItem.pageInChapter + 1,
+                totalPagesInChapter = pageItem.totalPagesInChapter,
+                chapterIndex = pageItem.chapterIndex + 1,
+                totalChapters = totalChapters,
+                overallProgressPercent = pageOverallPercent,
+                overallProgressFraction = pageOverallFraction,
+                showBottomProgressLine = showBottomProgressLine,
+                palette = palette,
+                horizontalMarginDp = horizontalMarginDp
+            )
         }
+    }
+}
+
+@Composable
+private fun FloatingSelectionToolbar(
+    hasOverlapWithExisting: Boolean,
+    palette: ReaderPalette,
+    onQuickHighlight: (Long) -> Unit,
+    onExpandToSentence: () -> Unit,
+    onOpenNoteDialog: () -> Unit,
+    onCopy: () -> Unit,
+    onErase: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(18.dp),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .border(1.dp, palette.divider, RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Top row: one-tap highlight color dots + close
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "划线",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.secondaryText
+                )
+                HighlightColorChoices.forEach { (hex, label) ->
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                            .border(1.dp, palette.divider, CircleShape)
+                            .clickable { onQuickHighlight(hex) }
+                    )
+                }
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "取消选择",
+                    tint = palette.secondaryText,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { onDismiss() }
+                )
+            }
+
+            HorizontalDivider(
+                color = palette.divider,
+                modifier = Modifier.width(220.dp)
+            )
+
+            // Bottom row: expand, note, copy, erase
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                SelectionActionText(
+                    label = "扩句",
+                    color = palette.accent,
+                    onClick = onExpandToSentence
+                )
+                SelectionActionIconText(
+                    icon = Icons.Outlined.EditNote,
+                    label = "笔记",
+                    color = palette.primaryText,
+                    onClick = onOpenNoteDialog
+                )
+                SelectionActionIconText(
+                    icon = Icons.Outlined.ContentCopy,
+                    label = "复制",
+                    color = palette.primaryText,
+                    onClick = onCopy
+                )
+                if (hasOverlapWithExisting) {
+                    SelectionActionIconText(
+                        icon = Icons.Outlined.DeleteOutline,
+                        label = "擦除",
+                        color = MaterialTheme.colorScheme.error,
+                        onClick = onErase
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionText(
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    )
+}
+
+@Composable
+private fun SelectionActionIconText(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 5.dp, vertical = 3.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = color
+        )
     }
 }
 
@@ -995,7 +1929,6 @@ private fun buildParagraphAnnotatedString(
     return buildAnnotatedString {
         append(raw)
 
-        // Apply saved highlights overlapping this paragraph
         for (h in chapterHighlights) {
             if (h.endOffset <= paraChapterStart || h.startOffset >= paraChapterEnd) continue
             val localStart = (h.startOffset - paraChapterStart).coerceIn(0, raw.length)
@@ -1012,7 +1945,6 @@ private fun buildParagraphAnnotatedString(
             }
         }
 
-        // Apply active long-press drag selection span
         if (selectionSpan != null) {
             val (selStart, selEnd) = selectionSpan
             if (selEnd > paraChapterStart && selStart < paraChapterEnd) {
@@ -1028,7 +1960,6 @@ private fun buildParagraphAnnotatedString(
             }
         }
 
-        // Apply focus-line dimming without altering font weights
         if (focusLineMode) {
             val dimmedColor = palette.primaryText.copy(alpha = 0.35f)
             if (activeRef == null) {
@@ -1057,17 +1988,20 @@ private fun ReaderHeaderStrip(
     palette: ReaderPalette,
     horizontalMarginDp: Dp
 ) {
+    val textAlpha = if (palette.isEink) 0.92f else 0.78f
+    val secondaryAlpha = if (palette.isEink) 0.78f else 0.56f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalMarginDp, vertical = 8.dp),
+            .height(READER_HEADER_STRIP_HEIGHT_DP)
+            .padding(horizontal = horizontalMarginDp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = chapterTitle.ifEmpty { bookTitle },
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.secondaryText,
+            fontSize = 11.sp,
+            color = palette.secondaryText.copy(alpha = textAlpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -1076,8 +2010,8 @@ private fun ReaderHeaderStrip(
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = bookTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.secondaryText.copy(alpha = 0.75f),
+                fontSize = 11.sp,
+                color = palette.secondaryText.copy(alpha = secondaryAlpha),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1092,45 +2026,76 @@ private fun ReaderFooterStrip(
     chapterIndex: Int,
     totalChapters: Int,
     overallProgressPercent: Int,
+    overallProgressFraction: Float,
+    showBottomProgressLine: Boolean,
     palette: ReaderPalette,
     horizontalMarginDp: Dp
 ) {
-    Row(
+    val labelAlpha = if (palette.isEink) 0.9f else 0.72f
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalMarginDp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .height(READER_FOOTER_STRIP_HEIGHT_DP),
+        verticalArrangement = Arrangement.Bottom
     ) {
-        Text(
-            text = "本章 $pageInChapter / $totalPagesInChapter 页",
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.secondaryText
-        )
-        Text(
-            text = "第 $chapterIndex/$totalChapters 章 · $overallProgressPercent%",
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.secondaryText
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = horizontalMarginDp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$pageInChapter / $totalPagesInChapter 页",
+                fontSize = 11.sp,
+                color = palette.secondaryText.copy(alpha = labelAlpha)
+            )
+            Text(
+                text = "第 $chapterIndex/$totalChapters 章 · $overallProgressPercent%",
+                fontSize = 11.sp,
+                color = palette.secondaryText.copy(alpha = labelAlpha)
+            )
+        }
+        if (showBottomProgressLine) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (palette.isEink) 1.dp else 1.5.dp)
+                    .background(palette.divider.copy(alpha = if (palette.isEink) 0.28f else 0.45f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(overallProgressFraction.coerceIn(0f, 1f))
+                        .height(if (palette.isEink) 1.dp else 1.5.dp)
+                        .background(palette.accent.copy(alpha = if (palette.isEink) 1f else 0.68f))
+                )
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderOverlayBars(
     visible: Boolean,
     bookTitle: String,
     chapterTitle: String,
+    chapters: List<com.inktrail.reader.domain.model.Chapter>,
+    currentChapterIndex: Int,
     chapterProgressLabel: String,
     hasPrevChapter: Boolean,
     hasNextChapter: Boolean,
     isBookmarked: Boolean,
     focusLineEnabled: Boolean,
     activeTheme: ReaderTheme,
+    jumpReturnAnchor: JumpReturnAnchor?,
     palette: ReaderPalette,
     onBack: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    onScrubToChapter: (Int) -> Unit,
+    onReturnToPreviousPosition: () -> Unit,
+    onDismissJumpReturnAnchor: () -> Unit,
     onOpenSearchSheet: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenAnnotationsSheet: () -> Unit,
@@ -1139,118 +2104,272 @@ private fun ReaderOverlayBars(
     onCycleQuickTheme: () -> Unit,
     onToggleFocusLine: () -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
-            Surface(
-                color = palette.surface,
-                tonalElevation = 2.dp
-            ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    text = bookTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = palette.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (chapterTitle.isNotEmpty()) {
-                                    Text(
-                                        text = chapterTitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.secondaryText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = "返回书架",
-                                    tint = palette.primaryText
-                                )
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = onOpenSearchSheet) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = "全书搜索",
-                                    tint = palette.primaryText
-                                )
-                            }
-                            IconButton(onClick = onToggleBookmark) {
-                                Icon(
-                                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    contentDescription = if (isBookmarked) "取消书签" else "添加书签",
-                                    tint = if (isBookmarked) palette.accent else palette.primaryText
-                                )
-                            }
-                            IconButton(onClick = onOpenAnnotationsSheet) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Bookmarks,
-                                    contentDescription = "书签与笔记",
-                                    tint = palette.primaryText
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = palette.surface
-                        )
-                    )
-                    HorizontalDivider(color = palette.divider)
-                }
-            }
-        }
+    var scrubbingChapterIndex by remember(currentChapterIndex, visible) {
+        mutableStateOf<Int?>(null)
+    }
+    val totalChapters = chapters.size.coerceAtLeast(1)
+    val sliderChapterValue = (scrubbingChapterIndex ?: currentChapterIndex).toFloat()
+    val chromeBg = palette.surface
+    val chromeShadow = if (palette.isEink) 0.dp else 6.dp
+    val pillRadius = if (palette.isEink) 16.dp else 24.dp
 
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier.align(Alignment.BottomCenter)
+    val topBarContent: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Surface(
-                color = palette.surface,
-                tonalElevation = 4.dp
+                color = chromeBg,
+                shape = RoundedCornerShape(pillRadius),
+                shadowElevation = chromeShadow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, palette.divider, RoundedCornerShape(pillRadius))
             ) {
-                Column(modifier = Modifier.navigationBarsPadding()) {
-                    HorizontalDivider(color = palette.divider)
-                    Row(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ReaderPillIconButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "返回书架",
+                        tint = palette.primaryText,
+                        onClick = onBack
+                    )
+
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenChapterDrawer)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        IconButton(onClick = onPreviousChapter, enabled = hasPrevChapter) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                                contentDescription = "上一章",
-                                tint = if (hasPrevChapter) palette.primaryText else palette.secondaryText.copy(alpha = 0.35f)
-                            )
-                        }
                         Text(
-                            text = chapterProgressLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.secondaryText,
+                            text = bookTitle,
+                            fontFamily = LxgwWenKaiFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.primaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        IconButton(onClick = onNextChapter, enabled = hasNextChapter) {
+                        if (chapterTitle.isNotEmpty()) {
+                            Text(
+                                text = chapterTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReaderPillIconButton(
+                            icon = Icons.Outlined.Search,
+                            contentDescription = "全书搜索",
+                            tint = palette.primaryText,
+                            onClick = onOpenSearchSheet
+                        )
+                        ReaderPillIconButton(
+                            icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isBookmarked) "取消书签" else "添加书签",
+                            tint = if (isBookmarked) palette.sealAccent else palette.primaryText,
+                            onClick = onToggleBookmark
+                        )
+                        ReaderPillIconButton(
+                            icon = Icons.Outlined.Bookmarks,
+                            contentDescription = "书签与笔记",
+                            tint = palette.primaryText,
+                            onClick = onOpenAnnotationsSheet
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val bottomBarContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val previewIdx = scrubbingChapterIndex
+            if (previewIdx != null && previewIdx in chapters.indices) {
+                val previewChapter = chapters[previewIdx]
+                val previewPercent = (((previewIdx + 1).toFloat() / totalChapters.toFloat()) * 100f).toInt()
+                Surface(
+                    color = chromeBg,
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = chromeShadow,
+                    modifier = Modifier
+                        .padding(bottom = 10.dp, start = 12.dp, end = 12.dp)
+                        .border(1.dp, palette.divider, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = previewChapter.title,
+                            fontFamily = LxgwWenKaiFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "第 ${previewIdx + 1} / $totalChapters 章 · $previewPercent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent
+                        )
+                    }
+                }
+            } else if (jumpReturnAnchor != null) {
+                Surface(
+                    color = chromeBg,
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = chromeShadow,
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .border(1.dp, palette.divider, RoundedCornerShape(20.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onReturnToPreviousPosition() }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                contentDescription = "下一章",
-                                tint = if (hasNextChapter) palette.primaryText else palette.secondaryText.copy(alpha = 0.35f)
+                                imageVector = Icons.AutoMirrored.Outlined.Undo,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "返回跳前位置",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.accent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "关闭提示",
+                            tint = palette.secondaryText,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { onDismissJumpReturnAnchor() }
+                                .padding(2.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                color = chromeBg,
+                shape = RoundedCornerShape(pillRadius),
+                shadowElevation = chromeShadow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, palette.divider, RoundedCornerShape(pillRadius))
+            ) {
+                Column(modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onPreviousChapter,
+                                enabled = hasPrevChapter,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                                    contentDescription = "上一章",
+                                    tint = if (hasPrevChapter) palette.primaryText else palette.secondaryText.copy(alpha = 0.35f)
+                                )
+                            }
+
+                            if (totalChapters > 1) {
+                                InkSlider(
+                                    value = sliderChapterValue,
+                                    onValueChange = { raw ->
+                                        scrubbingChapterIndex = raw.roundToInt().coerceIn(0, totalChapters - 1)
+                                    },
+                                    onValueChangeFinished = {
+                                        val target = scrubbingChapterIndex
+                                        scrubbingChapterIndex = null
+                                        if (target != null && target != currentChapterIndex) {
+                                            onScrubToChapter(target)
+                                        }
+                                    },
+                                    valueRange = 0f..(totalChapters - 1).toFloat(),
+                                    activeTrackColor = palette.accent,
+                                    inactiveTrackColor = palette.inactiveTrack,
+                                    thumbBorderColor = palette.surface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = chapterProgressLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.secondaryText,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onNextChapter,
+                                enabled = hasNextChapter,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    contentDescription = "下一章",
+                                    tint = if (hasNextChapter) palette.primaryText else palette.secondaryText.copy(alpha = 0.35f)
+                                )
+                            }
+                        }
+
+                        if (totalChapters > 1) {
+                            Text(
+                                text = chapterProgressLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.secondaryText,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
                             )
                         }
                     }
@@ -1260,56 +2379,36 @@ private fun ReaderOverlayBars(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BottomControlItem(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                    contentDescription = "目录",
-                                    tint = palette.primaryText
-                                )
-                            },
+                            icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                             label = "目录",
-                            labelColor = palette.primaryText,
+                            selected = false,
+                            palette = palette,
                             onClick = onOpenChapterDrawer
                         )
                         BottomControlItem(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Tune,
-                                    contentDescription = "排版",
-                                    tint = palette.primaryText
-                                )
-                            },
+                            icon = Icons.Outlined.Tune,
                             label = "排版",
-                            labelColor = palette.primaryText,
+                            selected = false,
+                            palette = palette,
                             onClick = onOpenTypographySettings
                         )
                         BottomControlItem(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.CenterFocusStrong,
-                                    contentDescription = "焦点行",
-                                    tint = if (focusLineEnabled) palette.accent else palette.primaryText
-                                )
-                            },
+                            icon = Icons.Outlined.CenterFocusStrong,
                             label = if (focusLineEnabled) "焦点·开" else "焦点行",
-                            labelColor = if (focusLineEnabled) palette.accent else palette.primaryText,
+                            selected = focusLineEnabled,
+                            palette = palette,
                             onClick = onToggleFocusLine
                         )
                         BottomControlItem(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Palette,
-                                    contentDescription = "切换主题",
-                                    tint = palette.primaryText
-                                )
-                            },
+                            icon = Icons.Outlined.Palette,
                             label = activeTheme.displayName,
-                            labelColor = palette.primaryText,
+                            selected = palette.isEink,
+                            palette = palette,
                             onClick = onCycleQuickTheme
                         )
                     }
@@ -1317,30 +2416,99 @@ private fun ReaderOverlayBars(
             }
         }
     }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (palette.isEink) {
+            if (visible) {
+                Box(modifier = Modifier.align(Alignment.TopCenter)) { topBarContent() }
+                Box(modifier = Modifier.align(Alignment.BottomCenter)) { bottomBarContent() }
+            }
+        } else {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it },
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                topBarContent()
+            }
+
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                bottomBarContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderPillIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+    }
 }
 
 @Composable
 private fun BottomControlItem(
-    icon: @Composable () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    labelColor: Color,
+    selected: Boolean,
+    palette: ReaderPalette,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        color = Color.Transparent,
-        shape = RoundedCornerShape(12.dp)
+    val bg = when {
+        selected && palette.isEink -> Color.Black
+        selected -> palette.accent.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        selected && palette.isEink -> Color.White
+        selected -> palette.accent
+        else -> palette.primaryText
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            icon()
-            Spacer(modifier = Modifier.height(4.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = labelColor
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = fg,
+                maxLines = 1
             )
         }
     }
@@ -1374,13 +2542,22 @@ private fun ReaderErrorView(
         )
         Spacer(modifier = Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onBack) {
-                Text("返回书架")
-            }
+            InkTieredButton(
+                label = "返回书架",
+                tier = InkButtonTier.PRIMARY,
+                primaryColor = palette.accent,
+                onPrimaryColor = if (palette.theme.isDark) Color(0xFF0A1D33) else Color.White,
+                onClick = onBack
+            )
             if (isFileMissing) {
-                OutlinedButton(onClick = onRemoveMissingBook) {
-                    Text("移除失效记录")
-                }
+                InkTieredButton(
+                    label = "移除失效记录",
+                    tier = InkButtonTier.SECONDARY,
+                    secondaryContainerColor = palette.surface,
+                    secondaryContentColor = palette.primaryText,
+                    borderColor = palette.divider,
+                    onClick = onRemoveMissingBook
+                )
             }
         }
     }

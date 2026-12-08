@@ -2,7 +2,9 @@ package com.inktrail.reader.ui.bookshelf
 
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.ImportProgress
+import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.repository.BookRepository
+import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
 import com.inktrail.reader.domain.usecase.ImportBookUseCase
 import io.mockk.coVerify
 import io.mockk.every
@@ -65,10 +67,32 @@ class BookshelfViewModelTest {
             ImportProgress.Failed("空文件")
         )
 
-        val vm = BookshelfViewModel(repo, importUseCase)
+        val prefsFlow = MutableStateFlow(ReaderPreferences())
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns prefsFlow
+
+        val vm = BookshelfViewModel(repo, importUseCase, prefsRepo)
 
         assertFalse(vm.uiState.value.isLoading)
         assertEquals(1, vm.uiState.value.books.size)
+        assertFalse(vm.uiState.value.einkMode)
+        assertTrue(vm.uiState.value.useDynamicColor)
+
+        vm.updateFilter(BookshelfFilter.READING)
+        assertEquals(1, vm.uiState.value.displayedBooks.size)
+        vm.updateFilter(BookshelfFilter.UNREAD)
+        assertEquals(0, vm.uiState.value.displayedBooks.size)
+        vm.updateFilter(BookshelfFilter.ALL)
+
+        vm.setBookCoverPalette("id-1", 2)
+        coVerify(exactly = 1) { repo.updateBookCover("id-1", "palette:2") }
+        vm.setBookCoverPalette("id-1", null)
+        coVerify(exactly = 1) { repo.updateBookCover("id-1", null) }
+
+        vm.updateEinkMode(true)
+        coVerify(exactly = 1) { prefsRepo.updateEinkMode(true) }
+        vm.updateUseDynamicColor(false)
+        coVerify(exactly = 1) { prefsRepo.updateUseDynamicColor(false) }
 
         vm.onImportBookUri("content://ok.txt")
         assertNull(vm.uiState.value.importProgress)
@@ -79,8 +103,22 @@ class BookshelfViewModelTest {
         vm.clearError()
         assertNull(vm.uiState.value.errorMessage)
 
-        vm.toggleLayoutMode()
         assertTrue(vm.uiState.value.isGridMode)
+        vm.toggleLayoutMode()
+        assertFalse(vm.uiState.value.isGridMode)
+
+        vm.toggleSearchBar()
+        assertTrue(vm.uiState.value.isSearchBarVisible)
+        vm.updateSearchQuery("示例")
+        assertEquals(1, vm.uiState.value.displayedBooks.size)
+        vm.updateSearchQuery("不存在")
+        assertEquals(0, vm.uiState.value.displayedBooks.size)
+        vm.toggleSearchBar()
+        assertFalse(vm.uiState.value.isSearchBarVisible)
+        assertEquals("", vm.uiState.value.searchQuery)
+
+        vm.updateSortOrder(BookshelfSortOrder.TITLE)
+        assertEquals(BookshelfSortOrder.TITLE, vm.uiState.value.sortOrder)
 
         vm.requestDeleteBook(sampleBook)
         assertEquals(sampleBook, vm.uiState.value.pendingDeleteBook)

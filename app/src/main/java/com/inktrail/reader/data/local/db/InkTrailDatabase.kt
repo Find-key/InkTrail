@@ -2,6 +2,8 @@ package com.inktrail.reader.data.local.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -9,7 +11,7 @@ import androidx.room.RoomDatabase
         ChapterEntity::class,
         AnnotationEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class InkTrailDatabase : RoomDatabase() {
@@ -19,5 +21,11 @@ abstract class InkTrailDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "inktrail.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN coverPath TEXT")
+            }
+        }
     }
 }

@@ -7,6 +7,8 @@ import com.inktrail.reader.data.local.storage.BookFileMissingException
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.HighlightRange
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
@@ -113,7 +115,9 @@ class ReaderViewModel @Inject constructor(
                     prevPrefs.fontSizeSp != prefs.fontSizeSp ||
                         prevPrefs.lineHeightMultiplier != prefs.lineHeightMultiplier ||
                         prevPrefs.horizontalMarginDp != prefs.horizontalMarginDp ||
-                        prevPrefs.paragraphSpacingDp != prefs.paragraphSpacingDp
+                        prevPrefs.paragraphSpacingDp != prefs.paragraphSpacingDp ||
+                        prevPrefs.fontFamily != prefs.fontFamily ||
+                        prevPrefs.justifiedAlignment != prefs.justifiedAlignment
                 val spoilerChanged = prevPrefs.spoilerFreeMode != prefs.spoilerFreeMode
 
                 _uiState.update {
@@ -216,6 +220,12 @@ class ReaderViewModel @Inject constructor(
 
     fun onPageSettled(item: ReaderPageItem) {
         val chapterChanged = item.chapterIndex != anchorChapterIndex
+        if (!chapterChanged &&
+            item.slice.startCharOffset == anchorCharOffset &&
+            !pendingWindowRebuild
+        ) {
+            return
+        }
         anchorChapterIndex = item.chapterIndex
         anchorCharOffset = item.slice.startCharOffset
         currentPageEndOffset = item.slice.endCharOffset
@@ -282,10 +292,24 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun jumpToChapter(chapterIndex: Int, targetCharOffset: Int = 0) {
+    fun jumpToChapter(
+        chapterIndex: Int,
+        targetCharOffset: Int = 0,
+        recordReturnAnchor: Boolean = false,
+        keepMenuOpen: Boolean = false
+    ) {
         val chapters = _uiState.value.chapters
         if (chapters.isEmpty()) return
         val safeIndex = chapterIndex.coerceIn(0, chapters.lastIndex)
+        val newReturnAnchor = if (recordReturnAnchor && safeIndex != anchorChapterIndex) {
+            _uiState.value.jumpReturnAnchor ?: JumpReturnAnchor(
+                chapterIndex = anchorChapterIndex,
+                charOffset = anchorCharOffset,
+                chapterTitle = _uiState.value.currentChapterTitle
+            )
+        } else {
+            _uiState.value.jumpReturnAnchor
+        }
         anchorChapterIndex = safeIndex
         anchorCharOffset = targetCharOffset.coerceAtLeast(0)
         currentPageEndOffset = anchorCharOffset
@@ -294,7 +318,8 @@ class ReaderViewModel @Inject constructor(
                 currentChapterIndex = safeIndex,
                 currentCharOffset = anchorCharOffset,
                 currentPageEndOffset = anchorCharOffset,
-                isMenuVisible = false,
+                jumpReturnAnchor = newReturnAnchor,
+                isMenuVisible = if (keepMenuOpen) it.isMenuVisible else false,
                 activePanel = ReaderPanel.NONE,
                 isLoading = true
             )
@@ -302,6 +327,21 @@ class ReaderViewModel @Inject constructor(
         refreshAnnotationProjection()
         persistProgressAsync(anchorChapterIndex, anchorCharOffset)
         scheduleWindowRefresh()
+    }
+
+    fun returnToPreviousPosition() {
+        val anchor = _uiState.value.jumpReturnAnchor ?: return
+        _uiState.update { it.copy(jumpReturnAnchor = null) }
+        jumpToChapter(
+            chapterIndex = anchor.chapterIndex,
+            targetCharOffset = anchor.charOffset,
+            recordReturnAnchor = false,
+            keepMenuOpen = false
+        )
+    }
+
+    fun dismissJumpReturnAnchor() {
+        _uiState.update { it.copy(jumpReturnAnchor = null) }
     }
 
     fun jumpToPreviousChapter() {
@@ -529,11 +569,58 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateTheme(theme) }
     }
 
+    fun updateFontFamily(fontFamily: ReaderFontFamily) {
+        viewModelScope.launch { preferencesRepository.updateFontFamily(fontFamily) }
+    }
+
+    fun updatePageTurnMode(mode: PageTurnMode) {
+        viewModelScope.launch { preferencesRepository.updatePageTurnMode(mode) }
+    }
+
+    fun updateVolumeKeyPageTurn(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateVolumeKeyPageTurn(enabled) }
+    }
+
+    fun updateJustifiedAlignment(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateJustifiedAlignment(enabled) }
+    }
+
+    fun updateShowPaperTexture(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowPaperTexture(enabled) }
+    }
+
+    fun updateShowBottomProgressLine(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowBottomProgressLine(enabled) }
+    }
+
+    fun updateReaderBrightness(brightness: Float) {
+        viewModelScope.launch { preferencesRepository.updateReaderBrightness(brightness) }
+    }
+
+    fun showStatusMessage(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
     fun cycleQuickTheme() {
-        val current = _uiState.value.preferences.theme
+        val currentPrefs = _uiState.value.preferences
+        if (currentPrefs.einkMode) {
+            viewModelScope.launch {
+                preferencesRepository.updateEinkMode(false)
+                preferencesRepository.updateTheme(ReaderTheme.PAPER_WHITE)
+            }
+            return
+        }
         val entries = ReaderTheme.entries
-        val next = entries[(entries.indexOf(current) + 1) % entries.size]
+        val next = entries[(entries.indexOf(currentPrefs.theme) + 1) % entries.size]
         updateTheme(next)
+    }
+
+    fun updateUseDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateUseDynamicColor(enabled) }
+    }
+
+    fun updateEinkMode(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateEinkMode(enabled) }
     }
 
     fun updateCleanerEnabled(enabled: Boolean) {
@@ -598,6 +685,10 @@ class ReaderViewModel @Inject constructor(
 
         val cleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
         val targetChapterIdx = anchorChapterIndex.coerceIn(0, chapters.lastIndex)
+        val activeAlreadyInWindow = _uiState.value.pages.any { it.chapterIndex == targetChapterIdx } &&
+            lruCache.peek(targetChapterIdx)?.let {
+                it.cleanerOptions == cleanerOptions && it.paginationSpec == spec
+            } == true
 
         loadWindowJob?.cancel()
         loadWindowJob = viewModelScope.launch {
@@ -610,7 +701,9 @@ class ReaderViewModel @Inject constructor(
                     callback = callback,
                     isActiveChapter = true
                 )
-                emitWindowFromCache()
+                if (!activeAlreadyInWindow) {
+                    emitWindowFromCache()
+                }
 
                 val neighborIndices = listOf(targetChapterIdx + 1, targetChapterIdx - 1)
                     .filter { it in chapters.indices }

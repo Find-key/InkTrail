@@ -2,26 +2,50 @@ package com.inktrail.reader.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.inktrail.reader.R
+import com.inktrail.reader.domain.model.ReaderFontFamily
+
+val LxgwWenKaiFontFamily = FontFamily(
+    Font(R.font.lxgw_wenkai_lite, FontWeight.Normal),
+    Font(R.font.lxgw_wenkai_lite, FontWeight.Medium),
+    Font(R.font.lxgw_wenkai_lite, FontWeight.SemiBold),
+    Font(R.font.lxgw_wenkai_lite, FontWeight.Bold)
+)
+
+fun ReaderFontFamily.toComposeFontFamily(): FontFamily = when (this) {
+    ReaderFontFamily.WENKAI -> LxgwWenKaiFontFamily
+    ReaderFontFamily.SERIF -> FontFamily.Serif
+    ReaderFontFamily.SANS -> FontFamily.SansSerif
+    ReaderFontFamily.SYSTEM -> FontFamily.Default
+}
 
 val Typography = Typography(
+    headlineMedium = TextStyle(
+        fontFamily = LxgwWenKaiFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+        letterSpacing = 0.5.sp
+    ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = LxgwWenKaiFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = LxgwWenKaiFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp
     ),
@@ -42,5 +66,11 @@ val Typography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
     )
 )

@@ -1,5 +1,7 @@
 package com.inktrail.reader.domain.repository
 
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +19,20 @@ interface ReaderPreferencesRepository {
 
     suspend fun updateTheme(theme: ReaderTheme)
 
+    suspend fun updateFontFamily(fontFamily: ReaderFontFamily)
+
+    suspend fun updatePageTurnMode(mode: PageTurnMode)
+
+    suspend fun updateVolumeKeyPageTurn(enabled: Boolean)
+
+    suspend fun updateJustifiedAlignment(enabled: Boolean)
+
+    suspend fun updateShowPaperTexture(enabled: Boolean)
+
+    suspend fun updateShowBottomProgressLine(enabled: Boolean)
+
+    suspend fun updateReaderBrightness(brightness: Float)
+
     suspend fun updateCleanerEnabled(enabled: Boolean)
 
     suspend fun updateMergeBlankLines(enabled: Boolean)
@@ -30,4 +46,8 @@ interface ReaderPreferencesRepository {
     suspend fun updateFocusLineMode(enabled: Boolean)
 
     suspend fun updateSpoilerFreeMode(enabled: Boolean)
+
+    suspend fun updateUseDynamicColor(enabled: Boolean)
+
+    suspend fun updateEinkMode(enabled: Boolean)
 }

@@ -16,7 +16,8 @@ data class BookEntity(
     val currentChapterIndex: Int,
     val currentCharOffset: Int,
     val lastReadAt: Long,
-    val createdAt: Long
+    val createdAt: Long,
+    val coverPath: String? = null
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -29,7 +30,8 @@ fun BookEntity.toDomain(): Book = Book(
     currentChapterIndex = currentChapterIndex,
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
-    createdAt = createdAt
+    createdAt = createdAt,
+    coverPath = coverPath
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -42,5 +44,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     currentChapterIndex = currentChapterIndex,
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
-    createdAt = createdAt
+    createdAt = createdAt,
+    coverPath = coverPath
 )

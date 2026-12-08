@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -39,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inktrail.reader.domain.model.HighlightRange
@@ -47,6 +47,7 @@ import com.inktrail.reader.ui.theme.HighlightAmber
 import com.inktrail.reader.ui.theme.HighlightRose
 import com.inktrail.reader.ui.theme.HighlightSage
 import com.inktrail.reader.ui.theme.HighlightSky
+import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
 
 val HighlightColorChoices = listOf(
@@ -57,13 +58,10 @@ val HighlightColorChoices = listOf(
 )
 
 @Composable
-fun TextSelectionActionDialog(
+fun AddNoteForSelectionDialog(
     selection: TextSelectionState,
-    hasOverlapWithExisting: Boolean,
     palette: ReaderPalette,
-    onSaveHighlight: (colorHex: Long, noteContent: String?) -> Unit,
-    onEraseSelection: () -> Unit,
-    onExpandToSentence: () -> Unit,
+    onSaveHighlightWithNote: (colorHex: Long, noteContent: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedColor by remember { mutableLongStateOf(HighlightAmber) }
@@ -74,7 +72,13 @@ fun TextSelectionActionDialog(
         containerColor = palette.surface,
         titleContentColor = palette.primaryText,
         textContentColor = palette.primaryText,
-        title = { Text("划线与批注") },
+        title = {
+            Text(
+                text = "写想法与批注",
+                fontFamily = LxgwWenKaiFontFamily,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
@@ -82,45 +86,44 @@ fun TextSelectionActionDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "“${selection.selectedText}”",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.secondaryText,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "高亮颜色",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.secondaryText
-                    )
-                    TextButton(onClick = onExpandToSentence) {
-                        Text("扩展至整句", color = palette.accent)
+                    Row(modifier = Modifier.padding(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(selectedColor))
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = selection.selectedText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.secondaryText,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Text(
+                        text = "色标",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.secondaryText
+                    )
                     HighlightColorChoices.forEach { (hex, label) ->
                         val isSelected = selectedColor == hex
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color(hex))
                                 .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    width = if (isSelected) 2.dp else 1.dp,
                                     color = if (isSelected) palette.accent else palette.divider,
                                     shape = CircleShape
                                 )
@@ -132,7 +135,7 @@ fun TextSelectionActionDialog(
                                     imageVector = Icons.Outlined.Check,
                                     contentDescription = label,
                                     tint = Color(0xFF1D2126),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
@@ -142,10 +145,11 @@ fun TextSelectionActionDialog(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("添加批注（可选）") },
-                    placeholder = { Text("写下想法或人物线索…") },
+                    label = { Text("批注内容") },
+                    placeholder = { Text("记录感想、伏笔或人物线索…") },
                     minLines = 2,
                     maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = palette.primaryText,
                         unfocusedTextColor = palette.primaryText,
@@ -159,34 +163,20 @@ fun TextSelectionActionDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                if (hasOverlapWithExisting) {
-                    OutlinedButton(
-                        onClick = onEraseSelection,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("擦除选中区间高亮")
-                    }
-                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onSaveHighlight(
+                    onSaveHighlightWithNote(
                         selectedColor,
                         noteText.trim().takeIf { it.isNotEmpty() }
                     )
                 },
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
             ) {
-                Text(if (noteText.isBlank()) "划线高亮" else "保存批注")
+                Text("保存批注")
             }
         },
         dismissButton = {
@@ -214,7 +204,13 @@ fun EditAnnotationDialog(
         containerColor = palette.surface,
         titleContentColor = palette.primaryText,
         textContentColor = palette.primaryText,
-        title = { Text(if (annotation.isBookmark) "编辑书签备注" else "查看 / 编辑批注") },
+        title = {
+            Text(
+                text = if (annotation.isBookmark) "编辑书签备注" else "查看 / 编辑批注",
+                fontFamily = LxgwWenKaiFontFamily,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
@@ -222,14 +218,23 @@ fun EditAnnotationDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = annotation.selectedText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.secondaryText,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                    Row(modifier = Modifier.padding(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (annotation.isBookmark) palette.sealAccent else Color(annotation.colorHex))
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = annotation.selectedText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.secondaryText,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 OutlinedTextField(
@@ -239,6 +244,7 @@ fun EditAnnotationDialog(
                     placeholder = { Text("输入或清空笔记…") },
                     minLines = 2,
                     maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = palette.primaryText,
                         unfocusedTextColor = palette.primaryText,
@@ -271,6 +277,7 @@ fun EditAnnotationDialog(
         confirmButton = {
             Button(
                 onClick = { onSaveNote(noteText.trim().takeIf { it.isNotEmpty() }) },
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
             ) {
                 Text("保存")

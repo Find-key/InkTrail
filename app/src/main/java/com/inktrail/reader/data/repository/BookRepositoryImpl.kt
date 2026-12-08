@@ -80,11 +80,28 @@ class BookRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun updateBookCover(bookId: String, coverPath: String?) =
+        withContext(ioDispatcher) {
+            val existing = bookDao.getBookById(bookId)
+            if (existing?.coverPath != null && existing.coverPath != coverPath) {
+                bookFileStorage.deleteCoverFile(existing.coverPath)
+            }
+            bookDao.updateBookCover(bookId, coverPath)
+        }
+
+    override suspend fun setBookCoverFromImageUri(bookId: String, uriString: String): String =
+        withContext(ioDispatcher) {
+            val savedPath = bookFileStorage.saveCoverImageFromUri(bookId, uriString)
+            bookDao.updateBookCover(bookId, savedPath)
+            savedPath
+        }
+
     override suspend fun deleteBook(bookId: String) = withContext(ioDispatcher) {
         val existing = bookDao.getBookById(bookId)
         bookDao.deleteBookById(bookId)
         if (existing != null) {
             bookFileStorage.deleteBookFile(existing.filePath)
+            bookFileStorage.deleteCoverFile(existing.coverPath)
         }
     }
 }

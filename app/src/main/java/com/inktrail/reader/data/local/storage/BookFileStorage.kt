@@ -1,6 +1,8 @@
 package com.inktrail.reader.data.local.storage
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -12,6 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
 
 data class CopiedBookFile(
     val title: String,
@@ -31,6 +34,10 @@ interface BookFileStorage {
     fun openInputStream(filePath: String): InputStream
 
     fun deleteBookFile(filePath: String): Boolean
+
+    fun saveCoverImageFromUri(bookId: String, uriString: String): String
+
+    fun deleteCoverFile(coverPath: String?): Boolean
 }
 
 @Singleton
@@ -100,6 +107,67 @@ class AndroidBookFileStorage @Inject constructor(
         return if (file.exists()) file.delete() else true
     }
 
+    override fun saveCoverImageFromUri(bookId: String, uriString: String): String {
+        val uri = Uri.parse(uriString)
+        val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
+        // Clean up older cover files for this book
+        coversDir.listFiles()?.forEach { existing ->
+            if (existing.name.startsWith("${bookId}_")) {
+                existing.delete()
+            }
+        }
+        val targetFile = File(coversDir, "${bookId}_${System.currentTimeMillis()}.jpg")
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: throw IOException("无法读取所选封面图片")
+
+        val maxDim = max(bounds.outWidth, bounds.outHeight)
+        var sampleSize = 1
+        while (maxDim / sampleSize > MAX_COVER_DIMENSION_PX * 2) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: throw IOException("无法解码所选封面图片")
+
+        try {
+            val scaled = if (max(bitmap.width, bitmap.height) > MAX_COVER_DIMENSION_PX) {
+                val ratio = MAX_COVER_DIMENSION_PX.toFloat() / max(bitmap.width, bitmap.height).toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                bitmap
+            }
+            try {
+                FileOutputStream(targetFile).use { out ->
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)) {
+                        throw IOException("保存封面图片失败")
+                    }
+                    out.flush()
+                }
+            } finally {
+                if (scaled !== bitmap) scaled.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        return targetFile.absolutePath
+    }
+
+    override fun deleteCoverFile(coverPath: String?): Boolean {
+        if (coverPath.isNullOrBlank() || coverPath.startsWith(PALETTE_PREFIX)) return true
+        val file = File(coverPath)
+        return if (file.exists()) file.delete() else true
+    }
+
     private data class UriMetadata(
         val displayName: String?,
         val sizeBytes: Long?
@@ -128,6 +196,9 @@ class AndroidBookFileStorage @Inject constructor(
 
     companion object {
         private const val BOOKS_DIR_NAME = "books"
+        private const val COVERS_DIR_NAME = "covers"
+        private const val MAX_COVER_DIMENSION_PX = 720
+        const val PALETTE_PREFIX = "palette:"
         private const val DEFAULT_BOOK_TITLE = "未命名书籍"
         private const val COPY_BUFFER_SIZE = 16 * 1024
         private const val STREAM_BUFFER_SIZE = 16 * 1024

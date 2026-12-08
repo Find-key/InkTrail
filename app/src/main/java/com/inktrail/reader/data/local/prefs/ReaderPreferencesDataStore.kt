@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
@@ -32,6 +34,12 @@ class ReaderPreferencesDataStore @Inject constructor(
             }
         }
         .map { prefs ->
+            val rawBrightness = prefs[Keys.READER_BRIGHTNESS] ?: ReaderPreferences.FOLLOW_SYSTEM_BRIGHTNESS
+            val safeBrightness = if (rawBrightness < 0f) {
+                ReaderPreferences.FOLLOW_SYSTEM_BRIGHTNESS
+            } else {
+                rawBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+            }
             ReaderPreferences(
                 fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: ReaderPreferences.DEFAULT_FONT_SIZE_SP)
                     .coerceIn(ReaderPreferences.MIN_FONT_SIZE_SP, ReaderPreferences.MAX_FONT_SIZE_SP),
@@ -54,13 +62,22 @@ class ReaderPreferencesDataStore @Inject constructor(
                         ReaderPreferences.MAX_PARAGRAPH_SPACING_DP
                     ),
                 theme = ReaderTheme.fromName(prefs[Keys.THEME_NAME]),
+                fontFamily = ReaderFontFamily.fromName(prefs[Keys.FONT_FAMILY_NAME]),
+                pageTurnMode = PageTurnMode.fromName(prefs[Keys.PAGE_TURN_MODE]),
+                volumeKeyPageTurn = prefs[Keys.VOLUME_KEY_PAGE_TURN] ?: true,
+                justifiedAlignment = prefs[Keys.JUSTIFIED_ALIGNMENT] ?: true,
+                showPaperTexture = prefs[Keys.SHOW_PAPER_TEXTURE] ?: true,
+                showBottomProgressLine = prefs[Keys.SHOW_BOTTOM_PROGRESS_LINE] ?: false,
+                readerBrightness = safeBrightness,
                 cleanerEnabled = prefs[Keys.CLEANER_ENABLED] ?: true,
                 mergeBlankLines = prefs[Keys.MERGE_BLANK_LINES] ?: true,
                 fixHardLineBreaks = prefs[Keys.FIX_HARD_LINE_BREAKS] ?: true,
                 addCjkSpacing = prefs[Keys.ADD_CJK_SPACING] ?: true,
                 normalizeParagraphIndent = prefs[Keys.NORMALIZE_PARAGRAPH_INDENT] ?: false,
                 focusLineMode = prefs[Keys.FOCUS_LINE_MODE] ?: false,
-                spoilerFreeMode = prefs[Keys.SPOILER_FREE_MODE] ?: false
+                spoilerFreeMode = prefs[Keys.SPOILER_FREE_MODE] ?: false,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
+                einkMode = prefs[Keys.EINK_MODE] ?: false
             )
         }
 
@@ -100,6 +117,39 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.THEME_NAME] = theme.name }
     }
 
+    override suspend fun updateFontFamily(fontFamily: ReaderFontFamily) {
+        dataStore.edit { it[Keys.FONT_FAMILY_NAME] = fontFamily.name }
+    }
+
+    override suspend fun updatePageTurnMode(mode: PageTurnMode) {
+        dataStore.edit { it[Keys.PAGE_TURN_MODE] = mode.name }
+    }
+
+    override suspend fun updateVolumeKeyPageTurn(enabled: Boolean) {
+        dataStore.edit { it[Keys.VOLUME_KEY_PAGE_TURN] = enabled }
+    }
+
+    override suspend fun updateJustifiedAlignment(enabled: Boolean) {
+        dataStore.edit { it[Keys.JUSTIFIED_ALIGNMENT] = enabled }
+    }
+
+    override suspend fun updateShowPaperTexture(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_PAPER_TEXTURE] = enabled }
+    }
+
+    override suspend fun updateShowBottomProgressLine(enabled: Boolean) {
+        dataStore.edit { it[Keys.SHOW_BOTTOM_PROGRESS_LINE] = enabled }
+    }
+
+    override suspend fun updateReaderBrightness(brightness: Float) {
+        val clamped = if (brightness < 0f) {
+            ReaderPreferences.FOLLOW_SYSTEM_BRIGHTNESS
+        } else {
+            brightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+        }
+        dataStore.edit { it[Keys.READER_BRIGHTNESS] = clamped }
+    }
+
     override suspend fun updateCleanerEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.CLEANER_ENABLED] = enabled }
     }
@@ -128,12 +178,27 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.SPOILER_FREE_MODE] = enabled }
     }
 
+    override suspend fun updateUseDynamicColor(enabled: Boolean) {
+        dataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
+    }
+
+    override suspend fun updateEinkMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.EINK_MODE] = enabled }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
         val HORIZONTAL_MARGIN_DP = intPreferencesKey("horizontal_margin_dp")
         val PARAGRAPH_SPACING_DP = intPreferencesKey("paragraph_spacing_dp")
         val THEME_NAME = stringPreferencesKey("theme_name")
+        val FONT_FAMILY_NAME = stringPreferencesKey("font_family_name")
+        val PAGE_TURN_MODE = stringPreferencesKey("page_turn_mode")
+        val VOLUME_KEY_PAGE_TURN = booleanPreferencesKey("volume_key_page_turn")
+        val JUSTIFIED_ALIGNMENT = booleanPreferencesKey("justified_alignment")
+        val SHOW_PAPER_TEXTURE = booleanPreferencesKey("show_paper_texture")
+        val SHOW_BOTTOM_PROGRESS_LINE = booleanPreferencesKey("show_bottom_progress_line")
+        val READER_BRIGHTNESS = floatPreferencesKey("reader_brightness")
         val CLEANER_ENABLED = booleanPreferencesKey("cleaner_enabled")
         val MERGE_BLANK_LINES = booleanPreferencesKey("merge_blank_lines")
         val FIX_HARD_LINE_BREAKS = booleanPreferencesKey("fix_hard_line_breaks")
@@ -141,5 +206,7 @@ class ReaderPreferencesDataStore @Inject constructor(
         val NORMALIZE_PARAGRAPH_INDENT = booleanPreferencesKey("normalize_paragraph_indent")
         val FOCUS_LINE_MODE = booleanPreferencesKey("focus_line_mode")
         val SPOILER_FREE_MODE = booleanPreferencesKey("spoiler_free_mode")
+        val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val EINK_MODE = booleanPreferencesKey("eink_mode")
     }
 }

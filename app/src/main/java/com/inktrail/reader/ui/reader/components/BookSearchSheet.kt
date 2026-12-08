@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,10 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,6 +57,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inktrail.reader.engine.search.SearchHit
+import com.inktrail.reader.ui.components.InkBoxedGroup
+import com.inktrail.reader.ui.components.InkSwitchRow
+import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
 
 @Composable
@@ -100,13 +102,16 @@ fun BookSearchSheet(
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
+            val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Surface(
                 color = palette.surface,
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                tonalElevation = 8.dp,
+                shape = shape,
+                tonalElevation = 0.dp,
+                shadowElevation = if (palette.isEink) 0.dp else 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.88f)
+                    .border(1.dp, palette.divider, shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -122,12 +127,14 @@ fun BookSearchSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "全书关键词检索",
+                            fontFamily = LxgwWenKaiFontFamily,
+                            fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.primaryText
                         )
@@ -150,8 +157,9 @@ fun BookSearchSheet(
                         OutlinedTextField(
                             value = query,
                             onValueChange = onQueryChange,
-                            placeholder = { Text("输入关键词、人物或情节…") },
+                            placeholder = { Text("输入关键词、人物或线索…") },
                             singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
@@ -171,6 +179,8 @@ fun BookSearchSheet(
                                 }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = palette.background,
+                                unfocusedContainerColor = palette.background,
                                 focusedTextColor = palette.primaryText,
                                 unfocusedTextColor = palette.primaryText,
                                 cursorColor = palette.accent,
@@ -183,58 +193,41 @@ fun BookSearchSheet(
                             keyboardActions = KeyboardActions(onSearch = { onExecuteSearch() }),
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(
+                        Button(
                             onClick = onExecuteSearch,
-                            enabled = query.isNotBlank() && !isSearching
+                            enabled = query.isNotBlank() && !isSearching,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
                         ) {
-                            Text("搜索", color = palette.accent)
+                            Text("搜索")
                         }
                     }
 
-                    Surface(
-                        color = if (spoilerFreeMode) palette.accent.copy(alpha = 0.10f) else palette.background,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clickable { onToggleSpoilerFree(!spoilerFreeMode) }
+                    InkBoxedGroup(
+                        containerColor = if (spoilerFreeMode && !palette.isEink) {
+                            palette.accent.copy(alpha = 0.09f)
+                        } else {
+                            palette.background
+                        },
+                        borderColor = if (spoilerFreeMode) palette.accent.copy(alpha = 0.4f) else palette.divider,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Shield,
-                                contentDescription = null,
-                                tint = if (spoilerFreeMode) palette.accent else palette.secondaryText,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "防剧透模式",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = palette.primaryText
-                                )
-                                Text(
-                                    text = if (spoilerFreeMode) {
-                                        "已开启：仅搜索第 $currentChapterNumber 章当前阅读位置及之前内容"
-                                    } else {
-                                        "已关闭：将搜索全书所有章节（可能包含后续剧情）"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.secondaryText
-                                )
-                            }
-                            Switch(
-                                checked = spoilerFreeMode,
-                                onCheckedChange = onToggleSpoilerFree,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = palette.accent
-                                )
-                            )
-                        }
+                        InkSwitchRow(
+                            title = "防剧透进度保护",
+                            subtitle = if (spoilerFreeMode) {
+                                "已开启：仅检索第 $currentChapterNumber 章当前进度及之前"
+                            } else {
+                                "已关闭：将搜索全书所有章节（可能包含未读剧情）"
+                            },
+                            icon = Icons.Outlined.Shield,
+                            checked = spoilerFreeMode,
+                            titleColor = palette.primaryText,
+                            subtitleColor = palette.secondaryText,
+                            accentColor = palette.accent,
+                            surfaceColor = palette.surface,
+                            onCheckedChange = onToggleSpoilerFree
+                        )
                     }
 
                     HorizontalDivider(color = palette.divider)
@@ -279,7 +272,7 @@ fun BookSearchSheet(
                             ) {
                                 Text(
                                     text = if (spoilerFreeMode) {
-                                        "在当前已读进度内未找到“$query”；可尝试关闭“防剧透模式”检索全书。"
+                                        "在当前已读进度内未找到“$query”；可尝试关闭“防剧透进度保护”检索全书。"
                                     } else {
                                         "全书中未找到包含“$query”的匹配结果。"
                                     },
@@ -292,7 +285,7 @@ fun BookSearchSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
@@ -340,7 +333,7 @@ private fun SearchHitCard(
                 addStyle(
                     SpanStyle(
                         color = palette.accent,
-                        background = palette.accent.copy(alpha = 0.16f),
+                        background = palette.accent.copy(alpha = 0.18f),
                         fontWeight = FontWeight.SemiBold
                     ),
                     start,
@@ -353,19 +346,31 @@ private fun SearchHitCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(palette.background)
-            .border(1.dp, palette.divider, RoundedCornerShape(12.dp))
+            .border(1.dp, palette.divider, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(12.dp)
+            .padding(14.dp)
     ) {
-        Text(
-            text = hit.chapterTitle,
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.accent)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = hit.chapterTitle,
+                fontFamily = LxgwWenKaiFontFamily,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.accent,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = highlightedSnippet,

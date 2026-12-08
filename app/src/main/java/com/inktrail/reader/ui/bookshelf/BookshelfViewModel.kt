@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.ImportProgress
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.BookRepository
+import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
 import com.inktrail.reader.domain.usecase.ImportBookUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -18,24 +21,58 @@ import javax.inject.Inject
 @HiltViewModel
 class BookshelfViewModel @Inject constructor(
     private val bookRepository: BookRepository,
-    private val importBookUseCase: ImportBookUseCase
+    private val importBookUseCase: ImportBookUseCase,
+    private val preferencesRepository: ReaderPreferencesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BookshelfUiState())
     val uiState: StateFlow<BookshelfUiState> = _uiState.asStateFlow()
 
     private var importJob: Job? = null
+    private var heroChapterJob: Job? = null
 
     init {
         viewModelScope.launch {
             bookRepository.observeBooks().collect { books ->
                 _uiState.update { state ->
+                    val refreshedInfoBook = state.infoBook?.let { current ->
+                        books.find { it.id == current.id } ?: current
+                    }
                     state.copy(
                         books = books,
+                        infoBook = refreshedInfoBook,
                         isLoading = false
                     )
                 }
+                refreshHeroChapterTitle(books)
             }
+        }
+        viewModelScope.launch {
+            preferencesRepository.preferences.collect { prefs ->
+                _uiState.update { state ->
+                    state.copy(
+                        preferences = prefs,
+                        useDynamicColor = prefs.useDynamicColor,
+                        einkMode = prefs.einkMode
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshHeroChapterTitle(books: List<Book>) {
+        val hero = books.filter { it.lastReadAt > 0L }.maxByOrNull { it.lastReadAt }
+            ?: books.firstOrNull()
+        if (hero == null) {
+            _uiState.update { it.copy(heroChapterTitle = null) }
+            return
+        }
+        heroChapterJob?.cancel()
+        heroChapterJob = viewModelScope.launch {
+            val chapterTitle = runCatching {
+                bookRepository.getChapter(hero.id, hero.currentChapterIndex)?.title
+            }.getOrNull()
+            _uiState.update { it.copy(heroChapterTitle = chapterTitle) }
         }
     }
 
@@ -73,8 +110,90 @@ class BookshelfViewModel @Inject constructor(
         _uiState.update { it.copy(isGridMode = !it.isGridMode) }
     }
 
+    fun toggleSearchBar() {
+        _uiState.update { state ->
+            val nextVisible = !state.isSearchBarVisible
+            state.copy(
+                isSearchBarVisible = nextVisible,
+                searchQuery = if (nextVisible) state.searchQuery else ""
+            )
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun updateSortOrder(order: BookshelfSortOrder) {
+        _uiState.update { it.copy(sortOrder = order) }
+    }
+
+    fun updateFilter(filter: BookshelfFilter) {
+        _uiState.update { it.copy(filter = filter) }
+    }
+
+    fun selectHomeTab(tab: HomeTab) {
+        _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun updateUseDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateUseDynamicColor(enabled) }
+    }
+
+    fun updateEinkMode(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateEinkMode(enabled) }
+    }
+
+    fun updateTheme(theme: ReaderTheme) {
+        viewModelScope.launch { preferencesRepository.updateTheme(theme) }
+    }
+
+    fun updatePageTurnMode(mode: PageTurnMode) {
+        viewModelScope.launch { preferencesRepository.updatePageTurnMode(mode) }
+    }
+
+    fun updateVolumeKeyPageTurn(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateVolumeKeyPageTurn(enabled) }
+    }
+
+    fun updateSpoilerFreeMode(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSpoilerFreeMode(enabled) }
+    }
+
+    fun updateShowPaperTexture(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowPaperTexture(enabled) }
+    }
+
+    fun updateShowBottomProgressLine(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowBottomProgressLine(enabled) }
+    }
+
+    fun updateCleanerEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateCleanerEnabled(enabled) }
+    }
+
+    fun updateMergeBlankLines(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateMergeBlankLines(enabled) }
+    }
+
+    fun updateFixHardLineBreaks(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateFixHardLineBreaks(enabled) }
+    }
+
+    fun updateAddCjkSpacing(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateAddCjkSpacing(enabled) }
+    }
+
+    fun openBookInfo(book: Book) {
+        _uiState.update { it.copy(infoBook = book) }
+    }
+
+    fun dismissBookInfo() {
+        _uiState.update { it.copy(infoBook = null) }
+    }
+
     fun requestDeleteBook(book: Book) {
-        _uiState.update { it.copy(pendingDeleteBook = book) }
+        _uiState.update { it.copy(infoBook = null, pendingDeleteBook = book) }
     }
 
     fun dismissDeleteDialog() {
@@ -86,6 +205,29 @@ class BookshelfViewModel @Inject constructor(
         _uiState.update { it.copy(pendingDeleteBook = null) }
         viewModelScope.launch {
             bookRepository.deleteBook(target.id)
+        }
+    }
+
+    fun setBookCoverPalette(bookId: String, paletteIndex: Int?) {
+        viewModelScope.launch {
+            val coverSpec = paletteIndex?.let {
+                "${com.inktrail.reader.data.local.storage.AndroidBookFileStorage.PALETTE_PREFIX}$it"
+            }
+            runCatching {
+                bookRepository.updateBookCover(bookId, coverSpec)
+            }.onFailure { t ->
+                _uiState.update { it.copy(errorMessage = t.message ?: "更新封面失败") }
+            }
+        }
+    }
+
+    fun setBookCoverImageUri(bookId: String, uriString: String) {
+        viewModelScope.launch {
+            runCatching {
+                bookRepository.setBookCoverFromImageUri(bookId, uriString)
+            }.onFailure { t ->
+                _uiState.update { it.copy(errorMessage = t.message ?: "设置封面图片失败") }
+            }
         }
     }
 

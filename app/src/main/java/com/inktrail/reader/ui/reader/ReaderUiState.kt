@@ -22,6 +22,12 @@ data class TextSelectionState(
     val selectedText: String
 )
 
+data class JumpReturnAnchor(
+    val chapterIndex: Int,
+    val charOffset: Int,
+    val chapterTitle: String
+)
+
 data class ReaderPageItem(
     val chapterIndex: Int,
     val chapterTitle: String,
@@ -50,6 +56,7 @@ data class ReaderUiState(
     val isCurrentChapterBookmarked: Boolean = false,
     val pendingSelection: TextSelectionState? = null,
     val editingAnnotation: HighlightRange? = null,
+    val jumpReturnAnchor: JumpReturnAnchor? = null,
     val searchQuery: String = "",
     val isSearching: Boolean = false,
     val hasExecutedSearch: Boolean = false,
@@ -67,13 +74,15 @@ data class ReaderUiState(
             ?: pages.getOrNull(targetPagerIndex)?.chapterTitle
             ?: ""
 
-    val overallProgressPercent: Int
+    val overallProgressFraction: Float
         get() {
             val total = chapters.size
-            if (total <= 0) return 0
+            if (total <= 0) return 0f
             val chapterRatio = (currentPageInChapter + 1).toFloat() /
                 currentChapterTotalPages.coerceAtLeast(1).toFloat()
-            val overall = ((currentChapterIndex + chapterRatio) / total.toFloat()).coerceIn(0f, 1f)
-            return (overall * 100f).toInt()
+            return ((currentChapterIndex + chapterRatio) / total.toFloat()).coerceIn(0f, 1f)
         }
+
+    val overallProgressPercent: Int
+        get() = (overallProgressFraction * 100f).toInt()
 }

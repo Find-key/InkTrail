@@ -1,6 +1,7 @@
 package com.inktrail.reader.ui.reader
 
 import com.inktrail.reader.domain.model.PageSlice
+import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 
 /**
@@ -12,7 +13,9 @@ data class PaginationSpec(
     val fontSizeSp: Float,
     val lineHeightMultiplier: Float,
     val horizontalMarginDp: Int,
-    val paragraphSpacingDp: Int
+    val paragraphSpacingDp: Int,
+    val fontFamily: ReaderFontFamily = ReaderFontFamily.WENKAI,
+    val justifiedAlignment: Boolean = true
 ) {
     val isValid: Boolean
         get() = contentWidthPx > 0 && contentHeightPx > 0

@@ -5,6 +5,8 @@ import com.inktrail.reader.data.local.storage.BookFileMissingException
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.HighlightRange
+import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.AnnotationRepository
@@ -366,5 +368,56 @@ class ReaderViewModelTest {
         viewModel.toggleCurrentChapterBookmark()
         coVerify(exactly = 1) { annotationRepo.toggleBookmark("b6", 0, any(), any()) }
         assertEquals("已添加书签", viewModel.uiState.value.statusMessage)
+    }
+
+    @Test
+    fun `jump with return anchor restores previous position and updates new reader preferences`() = runTest {
+        val book = Book("b7", "跳转测试", "/tmp/b7.txt", 400L, "UTF-8", 3, 0, 0, 0L, 0L)
+        val chapters = (0..2).map { idx ->
+            Chapter(idx.toLong() + 1L, "b7", idx, "第${idx + 1}章", idx * 100L, (idx + 1) * 100L)
+        }
+
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBook("b7") } returns flowOf(book)
+        every { repo.observeChapters("b7") } returns flowOf(chapters)
+        coEvery { repo.readChapterRawText(book, any()) } returns "正文内容测试。"
+
+        val prefsFlow = MutableStateFlow(ReaderPreferences())
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns prefsFlow
+
+        val viewModel = createViewModel("b7", repo, prefsRepo)
+        viewModel.updatePaginationEnv(
+            PaginationSpec(800, 1200, 18f, 1.6f, 20, 10),
+            MeasureCallback { text, start -> minOf(text.length, start + 100) }
+        )
+
+        viewModel.jumpToChapter(2, targetCharOffset = 0, recordReturnAnchor = true, keepMenuOpen = true)
+        assertEquals(2, viewModel.uiState.value.currentChapterIndex)
+        assertEquals(0, viewModel.uiState.value.jumpReturnAnchor?.chapterIndex)
+
+        viewModel.returnToPreviousPosition()
+        assertEquals(0, viewModel.uiState.value.currentChapterIndex)
+        assertNull(viewModel.uiState.value.jumpReturnAnchor)
+
+        viewModel.updateFontFamily(ReaderFontFamily.SERIF)
+        coVerify(exactly = 1) { prefsRepo.updateFontFamily(ReaderFontFamily.SERIF) }
+
+        viewModel.updatePageTurnMode(PageTurnMode.COVER)
+        coVerify(exactly = 1) { prefsRepo.updatePageTurnMode(PageTurnMode.COVER) }
+
+        viewModel.updateReaderBrightness(0.75f)
+        coVerify(exactly = 1) { prefsRepo.updateReaderBrightness(0.75f) }
+
+        viewModel.updateEinkMode(true)
+        coVerify(exactly = 1) { prefsRepo.updateEinkMode(true) }
+
+        viewModel.updateUseDynamicColor(true)
+        coVerify(exactly = 1) { prefsRepo.updateUseDynamicColor(true) }
+
+        prefsFlow.value = prefsFlow.value.copy(einkMode = true, theme = ReaderTheme.PARCHMENT)
+        viewModel.cycleQuickTheme()
+        coVerify(exactly = 1) { prefsRepo.updateEinkMode(false) }
+        coVerify(exactly = 1) { prefsRepo.updateTheme(ReaderTheme.PAPER_WHITE) }
     }
 }
