@@ -14,7 +14,8 @@ data class Book(
     val currentCharOffset: Int,
     val lastReadAt: Long,
     val createdAt: Long,
-    val coverPath: String? = null
+    val coverPath: String? = null,
+    val coordSpace: TextCoordSpace = TextCoordSpace.LEGACY_DISPLAY
 ) {
     /**
      * Approximate chapter-based completion ratio in [0f, 1f] for bookshelf display.

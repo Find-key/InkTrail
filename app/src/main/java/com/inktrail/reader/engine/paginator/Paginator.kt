@@ -25,6 +25,12 @@ fun interface MeasureCallback {
 }
 
 /**
+ * Pure Kotlin cancellation signal thrown by [Paginator.paginate] when cooperative cancellation
+ * is requested mid-pagination, preventing callers from mistaking a partial slice list as complete.
+ */
+class PaginationCancelledException : RuntimeException("Pagination cancelled")
+
+/**
  * Pure Kotlin logical paginator that splits chapter text into contiguous [PageSlice] items
  * and resolves reading anchor offsets back to page indices across layout reflows.
  */
@@ -32,14 +38,18 @@ class Paginator {
 
     fun paginate(
         text: String,
-        measureCallback: MeasureCallback
+        measureCallback: MeasureCallback,
+        isCancelled: () -> Boolean = { false }
     ): List<PageSlice> {
+        if (isCancelled()) throw PaginationCancelledException()
         if (text.isEmpty()) return emptyList()
 
         val pages = ArrayList<PageSlice>()
         var start = 0
         while (start < text.length) {
+            if (isCancelled()) throw PaginationCancelledException()
             var end = measureCallback.measurePageEnd(text, start).coerceAtMost(text.length)
+            if (isCancelled()) throw PaginationCancelledException()
 
             if (end <= start) {
                 end = advanceAtLeastOneCodePoint(text, start)

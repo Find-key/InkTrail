@@ -3,6 +3,7 @@ package com.inktrail.reader.ui.reader
 import com.inktrail.reader.domain.model.PageSlice
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
+import com.inktrail.reader.engine.cleaner.TextOffsetMapping
 
 /**
  * Immutable specification determining how chapter text is paginated into screen-sized slices.
@@ -29,10 +30,20 @@ data class CachedChapter(
     val title: String,
     val rawText: String,
     val cleanedText: String,
+    val offsetMapping: TextOffsetMapping,
     val cleanerOptions: TextCleanerOptions,
     val paginationSpec: PaginationSpec?,
     val pages: List<PageSlice>
-)
+) {
+    init {
+        require(offsetMapping.sourceLength == rawText.length) {
+            "CachedChapter($chapterIndex) offsetMapping.sourceLength (${offsetMapping.sourceLength}) != rawText.length (${rawText.length})"
+        }
+        require(offsetMapping.displayLength == cleanedText.length) {
+            "CachedChapter($chapterIndex) offsetMapping.displayLength (${offsetMapping.displayLength}) != cleanedText.length (${cleanedText.length})"
+        }
+    }
+}
 
 /**
  * Bounded 3-chapter LRU cache (current + previous + next) to enable seamless cross-chapter

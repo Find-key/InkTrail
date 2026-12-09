@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import com.inktrail.reader.ui.components.InkBoxedGroup
 import com.inktrail.reader.ui.components.InkGroupDivider
 import com.inktrail.reader.ui.components.InkSlider
 import com.inktrail.reader.ui.components.InkSwitchRow
+import com.inktrail.reader.ui.reader.SliderDraftCommitter
 import com.inktrail.reader.ui.theme.ReaderPalette
 import com.inktrail.reader.ui.theme.toComposeFontFamily
 import java.util.Locale
@@ -83,6 +85,7 @@ fun TypographySettingsSheet(
     onUpdateTheme: (ReaderTheme) -> Unit,
     onUpdateFontFamily: (ReaderFontFamily) -> Unit,
     onUpdatePageTurnMode: (PageTurnMode) -> Unit,
+    onPreviewReaderBrightness: (Float?) -> Unit = {},
     onUpdateReaderBrightness: (Float) -> Unit,
     onUpdateVolumeKeyPageTurn: (Boolean) -> Unit,
     onUpdateJustifiedAlignment: (Boolean) -> Unit,
@@ -240,6 +243,7 @@ fun TypographySettingsSheet(
                                     BrightnessControlRow(
                                         brightness = preferences.readerBrightness,
                                         palette = palette,
+                                        onPreviewBrightness = onPreviewReaderBrightness,
                                         onUpdateBrightness = onUpdateReaderBrightness
                                     )
                                 }
@@ -259,10 +263,11 @@ fun TypographySettingsSheet(
                                 ) {
                                     LabeledInkSliderRow(
                                         label = "行距倍数",
-                                        valueText = String.format(Locale.getDefault(), "%.1fx", preferences.lineHeightMultiplier),
+                                        formatValue = { v -> String.format(Locale.getDefault(), "%.1fx", v) },
                                         value = preferences.lineHeightMultiplier,
                                         valueRange = ReaderPreferences.MIN_LINE_HEIGHT_MULTIPLIER..ReaderPreferences.MAX_LINE_HEIGHT_MULTIPLIER,
                                         steps = 11,
+                                        quantize = { raw -> (raw * 10f).roundToInt() / 10f },
                                         palette = palette,
                                         onDecrement = {
                                             val next = ((preferences.lineHeightMultiplier - 0.1f) * 10f).roundToInt() / 10f
@@ -272,17 +277,16 @@ fun TypographySettingsSheet(
                                             val next = ((preferences.lineHeightMultiplier + 0.1f) * 10f).roundToInt() / 10f
                                             onUpdateLineHeight(next.coerceAtMost(ReaderPreferences.MAX_LINE_HEIGHT_MULTIPLIER))
                                         },
-                                        onValueChange = { raw ->
-                                            onUpdateLineHeight((raw * 10f).roundToInt() / 10f)
-                                        }
+                                        onCommitValue = onUpdateLineHeight
                                     )
 
                                     LabeledInkSliderRow(
                                         label = "左右边距",
-                                        valueText = "${preferences.horizontalMarginDp} dp",
+                                        formatValue = { v -> "${v.roundToInt()} dp" },
                                         value = preferences.horizontalMarginDp.toFloat(),
                                         valueRange = ReaderPreferences.MIN_HORIZONTAL_MARGIN_DP.toFloat()..ReaderPreferences.MAX_HORIZONTAL_MARGIN_DP.toFloat(),
                                         steps = 15,
+                                        quantize = { raw -> raw.roundToInt().toFloat() },
                                         palette = palette,
                                         onDecrement = {
                                             onUpdateHorizontalMargin((preferences.horizontalMarginDp - 2).coerceAtLeast(ReaderPreferences.MIN_HORIZONTAL_MARGIN_DP))
@@ -290,17 +294,18 @@ fun TypographySettingsSheet(
                                         onIncrement = {
                                             onUpdateHorizontalMargin((preferences.horizontalMarginDp + 2).coerceAtMost(ReaderPreferences.MAX_HORIZONTAL_MARGIN_DP))
                                         },
-                                        onValueChange = { raw ->
-                                            onUpdateHorizontalMargin(raw.roundToInt())
+                                        onCommitValue = { finalVal ->
+                                            onUpdateHorizontalMargin(finalVal.roundToInt())
                                         }
                                     )
 
                                     LabeledInkSliderRow(
                                         label = "段落间距",
-                                        valueText = "${preferences.paragraphSpacingDp} dp",
+                                        formatValue = { v -> "${v.roundToInt()} dp" },
                                         value = preferences.paragraphSpacingDp.toFloat(),
                                         valueRange = ReaderPreferences.MIN_PARAGRAPH_SPACING_DP.toFloat()..ReaderPreferences.MAX_PARAGRAPH_SPACING_DP.toFloat(),
                                         steps = 11,
+                                        quantize = { raw -> raw.roundToInt().toFloat() },
                                         palette = palette,
                                         onDecrement = {
                                             onUpdateParagraphSpacing((preferences.paragraphSpacingDp - 2).coerceAtLeast(ReaderPreferences.MIN_PARAGRAPH_SPACING_DP))
@@ -308,8 +313,8 @@ fun TypographySettingsSheet(
                                         onIncrement = {
                                             onUpdateParagraphSpacing((preferences.paragraphSpacingDp + 2).coerceAtMost(ReaderPreferences.MAX_PARAGRAPH_SPACING_DP))
                                         },
-                                        onValueChange = { raw ->
-                                            onUpdateParagraphSpacing(raw.roundToInt())
+                                        onCommitValue = { finalVal ->
+                                            onUpdateParagraphSpacing(finalVal.roundToInt())
                                         }
                                     )
                                 }
@@ -728,6 +733,13 @@ private fun FontSizeRow(
     palette: ReaderPalette,
     onUpdateFontSize: (Float) -> Unit
 ) {
+    val committer = remember { SliderDraftCommitter(fontSizeSp) }
+    var draftTick by remember { mutableLongStateOf(0L) }
+    @Suppress("UNUSED_VARIABLE")
+    val readTick = draftTick
+    committer.onExternalUpdate(fontSizeSp)
+    val displayFontSize = committer.displayValue
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -740,7 +752,7 @@ private fun FontSizeRow(
                 color = palette.primaryText
             )
             Text(
-                text = "${fontSizeSp.roundToInt()} sp",
+                text = "${displayFontSize.roundToInt()} sp",
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.accent,
                 fontWeight = FontWeight.SemiBold
@@ -753,15 +765,22 @@ private fun FontSizeRow(
         ) {
             StepCapsuleButton(
                 label = "A-",
-                enabled = fontSizeSp > ReaderPreferences.MIN_FONT_SIZE_SP,
+                enabled = displayFontSize > ReaderPreferences.MIN_FONT_SIZE_SP,
                 palette = palette,
                 onClick = {
-                    onUpdateFontSize((fontSizeSp - 1f).coerceAtLeast(ReaderPreferences.MIN_FONT_SIZE_SP))
+                    onUpdateFontSize((displayFontSize - 1f).coerceAtLeast(ReaderPreferences.MIN_FONT_SIZE_SP))
                 }
             )
             InkSlider(
-                value = fontSizeSp,
-                onValueChange = { raw -> onUpdateFontSize(raw.roundToInt().toFloat()) },
+                value = displayFontSize,
+                onValueChange = { raw ->
+                    committer.onDragChange(raw.roundToInt().toFloat())
+                    draftTick++
+                },
+                onValueChangeFinished = {
+                    committer.onDragEnd(onUpdateFontSize)
+                    draftTick++
+                },
                 valueRange = ReaderPreferences.MIN_FONT_SIZE_SP..ReaderPreferences.MAX_FONT_SIZE_SP,
                 steps = (ReaderPreferences.MAX_FONT_SIZE_SP - ReaderPreferences.MIN_FONT_SIZE_SP).toInt() - 1,
                 activeTrackColor = palette.accent,
@@ -771,10 +790,10 @@ private fun FontSizeRow(
             )
             StepCapsuleButton(
                 label = "A+",
-                enabled = fontSizeSp < ReaderPreferences.MAX_FONT_SIZE_SP,
+                enabled = displayFontSize < ReaderPreferences.MAX_FONT_SIZE_SP,
                 palette = palette,
                 onClick = {
-                    onUpdateFontSize((fontSizeSp + 1f).coerceAtMost(ReaderPreferences.MAX_FONT_SIZE_SP))
+                    onUpdateFontSize((displayFontSize + 1f).coerceAtMost(ReaderPreferences.MAX_FONT_SIZE_SP))
                 }
             )
         }
@@ -785,10 +804,17 @@ private fun FontSizeRow(
 private fun BrightnessControlRow(
     brightness: Float,
     palette: ReaderPalette,
+    onPreviewBrightness: (Float?) -> Unit,
     onUpdateBrightness: (Float) -> Unit
 ) {
-    val followSystem = brightness < 0f
-    val sliderVal = if (followSystem) 0.5f else brightness
+    val committer = remember { SliderDraftCommitter(brightness) }
+    var draftTick by remember { mutableLongStateOf(0L) }
+    @Suppress("UNUSED_VARIABLE")
+    val readTick = draftTick
+    committer.onExternalUpdate(brightness)
+    val displayBrightness = committer.displayValue
+    val followSystem = displayBrightness < 0f
+    val sliderVal = if (followSystem) 0.5f else displayBrightness
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -821,6 +847,7 @@ private fun BrightnessControlRow(
                         shape = RoundedCornerShape(12.dp)
                     )
                     .clickable {
+                        onPreviewBrightness(null)
                         if (followSystem) {
                             onUpdateBrightness(0.55f)
                         } else {
@@ -849,7 +876,22 @@ private fun BrightnessControlRow(
         }
         InkSlider(
             value = sliderVal,
-            onValueChange = { onUpdateBrightness(it) },
+            onValueChange = { next ->
+                committer.onDragChange(next)
+                onPreviewBrightness(next)
+                draftTick++
+            },
+            onValueChangeFinished = {
+                var didCommit = false
+                committer.onDragEnd { finalVal ->
+                    didCommit = true
+                    onUpdateBrightness(finalVal)
+                }
+                if (!didCommit) {
+                    onPreviewBrightness(null)
+                }
+                draftTick++
+            },
             valueRange = ReaderPreferences.MIN_BRIGHTNESS..ReaderPreferences.MAX_BRIGHTNESS,
             activeTrackColor = if (followSystem) palette.secondaryText.copy(alpha = 0.5f) else palette.accent,
             inactiveTrackColor = palette.inactiveTrack,
@@ -886,15 +928,23 @@ private fun StepCapsuleButton(
 @Composable
 private fun LabeledInkSliderRow(
     label: String,
-    valueText: String,
+    formatValue: (Float) -> String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
+    quantize: (Float) -> Float,
     palette: ReaderPalette,
     onDecrement: (() -> Unit)? = null,
     onIncrement: (() -> Unit)? = null,
-    onValueChange: (Float) -> Unit
+    onCommitValue: (Float) -> Unit
 ) {
+    val committer = remember { SliderDraftCommitter(value) }
+    var draftTick by remember { mutableLongStateOf(0L) }
+    @Suppress("UNUSED_VARIABLE")
+    val readTick = draftTick
+    committer.onExternalUpdate(value)
+    val displayValue = committer.displayValue
+
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -907,7 +957,7 @@ private fun LabeledInkSliderRow(
                 color = palette.primaryText
             )
             Text(
-                text = valueText,
+                text = formatValue(displayValue),
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.accent,
                 fontWeight = FontWeight.SemiBold
@@ -921,15 +971,22 @@ private fun LabeledInkSliderRow(
             if (onDecrement != null) {
                 StepCapsuleButton(
                     label = "－",
-                    enabled = value > valueRange.start + 0.001f,
+                    enabled = displayValue > valueRange.start + 0.001f,
                     palette = palette,
                     horizontalPadding = 11.dp,
                     onClick = onDecrement
                 )
             }
             InkSlider(
-                value = value,
-                onValueChange = onValueChange,
+                value = displayValue,
+                onValueChange = { raw ->
+                    committer.onDragChange(quantize(raw))
+                    draftTick++
+                },
+                onValueChangeFinished = {
+                    committer.onDragEnd(onCommitValue)
+                    draftTick++
+                },
                 valueRange = valueRange,
                 steps = steps,
                 activeTrackColor = palette.accent,
@@ -940,7 +997,7 @@ private fun LabeledInkSliderRow(
             if (onIncrement != null) {
                 StepCapsuleButton(
                     label = "＋",
-                    enabled = value < valueRange.endInclusive - 0.001f,
+                    enabled = displayValue < valueRange.endInclusive - 0.001f,
                     palette = palette,
                     horizontalPadding = 11.dp,
                     onClick = onIncrement

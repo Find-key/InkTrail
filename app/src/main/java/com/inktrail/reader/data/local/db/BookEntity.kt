@@ -1,8 +1,10 @@
 package com.inktrail.reader.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.inktrail.reader.domain.model.Book
+import com.inktrail.reader.domain.model.TextCoordSpace
 
 @Entity(tableName = "books")
 data class BookEntity(
@@ -17,7 +19,9 @@ data class BookEntity(
     val currentCharOffset: Int,
     val lastReadAt: Long,
     val createdAt: Long,
-    val coverPath: String? = null
+    val coverPath: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val coordSpace: Int = TextCoordSpace.LEGACY_DISPLAY.code
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -31,7 +35,8 @@ fun BookEntity.toDomain(): Book = Book(
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
     createdAt = createdAt,
-    coverPath = coverPath
+    coverPath = coverPath,
+    coordSpace = TextCoordSpace.fromCode(coordSpace)
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -45,5 +50,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
     createdAt = createdAt,
-    coverPath = coverPath
+    coverPath = coverPath,
+    coordSpace = coordSpace.code
 )

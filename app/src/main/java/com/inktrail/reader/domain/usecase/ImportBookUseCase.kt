@@ -7,6 +7,7 @@ import com.inktrail.reader.di.IoDispatcher
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.ImportProgress
+import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.engine.encoding.CharsetDetector
 import com.inktrail.reader.engine.splitter.ChapterSplitter
@@ -86,7 +87,8 @@ class ImportBookUseCase @Inject constructor(
                 currentChapterIndex = 0,
                 currentCharOffset = 0,
                 lastReadAt = now,
-                createdAt = now
+                createdAt = now,
+                coordSpace = TextCoordSpace.SOURCE_TEXT
             )
             val chapters = slices.map { slice ->
                 Chapter(

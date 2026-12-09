@@ -28,6 +28,24 @@ data class JumpReturnAnchor(
     val chapterTitle: String
 )
 
+/**
+ * Display-coordinate projection of a persisted [HighlightRange] for rendering and tap hit-testing
+ * on the current chapter's `DisplayText`.
+ * Uses half-open interval semantics `[displayStartOffset, displayEndOffset)`.
+ */
+data class DisplayHighlight(
+    val annotation: HighlightRange,
+    val displayStartOffset: Int,
+    val displayEndOffset: Int
+) {
+    init {
+        require(displayStartOffset >= 0) { "displayStartOffset must be non-negative, got $displayStartOffset" }
+        require(displayEndOffset > displayStartOffset) {
+            "displayEndOffset ($displayEndOffset) must be > displayStartOffset ($displayStartOffset)"
+        }
+    }
+}
+
 data class ReaderPageItem(
     val chapterIndex: Int,
     val chapterTitle: String,
@@ -51,7 +69,7 @@ data class ReaderUiState(
     val targetPagerIndex: Int = 0,
     val windowGeneration: Long = 0L,
     val preferences: ReaderPreferences = ReaderPreferences(),
-    val highlightsByChapter: Map<Int, List<HighlightRange>> = emptyMap(),
+    val highlightsByChapter: Map<Int, List<DisplayHighlight>> = emptyMap(),
     val visibleAnnotations: List<HighlightRange> = emptyList(),
     val isCurrentChapterBookmarked: Boolean = false,
     val pendingSelection: TextSelectionState? = null,

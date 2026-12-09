@@ -33,12 +33,21 @@ interface BookDao {
     }
 
     @Query(
-        "UPDATE books SET currentChapterIndex = :chapterIndex, currentCharOffset = :charOffset, lastReadAt = :lastReadAt WHERE id = :bookId"
+        "UPDATE books SET currentChapterIndex = :chapterIndex, currentCharOffset = :charOffset, coordSpace = :coordSpace, lastReadAt = :lastReadAt WHERE id = :bookId"
     )
     suspend fun updateReadingProgress(
         bookId: String,
         chapterIndex: Int,
         charOffset: Int,
+        coordSpace: Int,
+        lastReadAt: Long
+    )
+
+    @Query(
+        "UPDATE books SET lastReadAt = :lastReadAt WHERE id = :bookId"
+    )
+    suspend fun updateLastReadAt(
+        bookId: String,
         lastReadAt: Long
     )
 

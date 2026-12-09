@@ -122,6 +122,45 @@ class PaginatorTest {
         assertEquals(pages.lastIndex, paginator.findPageIndexForOffset(pages, 999))
     }
 
+    @Test
+    fun `cancelling mid-pagination throws PaginationCancelledException and stops further page measurements`() {
+        val text = "A".repeat(500)
+        var cancelled = false
+        var measureCount = 0
+
+        val callback = MeasureCallback { source, start ->
+            measureCount++
+            if (measureCount == 2) {
+                cancelled = true
+            }
+            minOf(source.length, start + 50)
+        }
+
+        var caught: PaginationCancelledException? = null
+        try {
+            paginator.paginate(text, callback, isCancelled = { cancelled })
+        } catch (e: PaginationCancelledException) {
+            caught = e
+        }
+
+        assertTrue("Expected PaginationCancelledException", caught != null)
+        assertEquals("Must stop immediately after cancellation without measuring remaining pages", 2, measureCount)
+    }
+
+    @Test
+    fun `already cancelled before pagination throws immediately with zero measurements`() {
+        val callback = mockk<MeasureCallback>()
+        var caught: PaginationCancelledException? = null
+        try {
+            paginator.paginate("正文内容测试", callback, isCancelled = { true })
+        } catch (e: PaginationCancelledException) {
+            caught = e
+        }
+
+        assertTrue("Expected PaginationCancelledException", caught != null)
+        verify(exactly = 0) { callback.measurePageEnd(any(), any()) }
+    }
+
     private fun assertContiguousPages(expectedText: String, pages: List<PageSlice>) {
         assertTrue(pages.isNotEmpty())
         assertEquals(0, pages.first().startCharOffset)

@@ -17,6 +17,8 @@ data class TextCleanerOptions(
  */
 class TextCleaner {
 
+    private val mappingSteps = TextCleanerMappingSteps(this)
+
     fun clean(rawText: String, options: TextCleanerOptions = TextCleanerOptions()): String {
         if (!options.enabled || rawText.isEmpty()) {
             return rawText
@@ -50,6 +52,11 @@ class TextCleaner {
         return result
     }
 
+    fun cleanWithMapping(
+        rawText: String,
+        options: TextCleanerOptions = TextCleanerOptions()
+    ): CleanedTextResult = mappingSteps.cleanWithMapping(rawText, options)
+
     private fun mergeHardWrappedLines(lines: List<String>): List<String> {
         if (lines.size <= 1) return lines
         val merged = ArrayList<String>(lines.size)
@@ -67,7 +74,7 @@ class TextCleaner {
         return merged
     }
 
-    private fun shouldJoinLines(currentLine: String, nextLine: String): Boolean {
+    internal fun shouldJoinLines(currentLine: String, nextLine: String): Boolean {
         val currentTrimmed = currentLine.trim()
         if (currentTrimmed.isEmpty() || nextLine.isBlank()) return false
 
@@ -86,7 +93,7 @@ class TextCleaner {
         return isContinuationEnding(lastChar)
     }
 
-    private fun joinLines(left: String, rightTrimmedStart: String): String {
+    internal fun joinLines(left: String, rightTrimmedStart: String): String {
         val leftTrimmedEnd = left.trimEnd()
         if (leftTrimmedEnd.isEmpty()) return rightTrimmedStart
         if (rightTrimmedStart.isEmpty()) return leftTrimmedEnd
@@ -171,7 +178,7 @@ class TextCleaner {
         return NUMBERED_LIST_REGEX.containsMatchIn(trimmed)
     }
 
-    private fun isHeadingOrDivider(trimmed: String): Boolean {
+    internal fun isHeadingOrDivider(trimmed: String): Boolean {
         if (trimmed.length <= 80 && CHAPTER_HEADING_REGEX.matches(trimmed)) return true
         return DIVIDER_REGEX.matches(trimmed)
     }
@@ -182,7 +189,7 @@ class TextCleaner {
             c in CONTINUATION_PUNCT_CHARS
     }
 
-    private fun isCjkIdeographOrKana(c: Char): Boolean {
+    internal fun isCjkIdeographOrKana(c: Char): Boolean {
         val code = c.code
         return (code in 0x4E00..0x9FFF) || // CJK Unified Ideographs
             (code in 0x3400..0x4DBF) ||    // CJK Extension A
@@ -191,10 +198,10 @@ class TextCleaner {
             (code in 0x30A0..0x30FF)       // Katakana
     }
 
-    private fun isLatinOrDigit(c: Char): Boolean =
+    internal fun isLatinOrDigit(c: Char): Boolean =
         (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9')
 
-    private fun isAsciiWordOrPunct(c: Char): Boolean =
+    internal fun isAsciiWordOrPunct(c: Char): Boolean =
         c.code in 0x21..0x7E
 
     companion object {

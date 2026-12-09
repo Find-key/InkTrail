@@ -9,35 +9,44 @@ import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
+import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
 import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
+import com.inktrail.reader.engine.cleaner.MappingBias
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.paginator.MeasureCallback
+import com.inktrail.reader.engine.paginator.PaginationCancelledException
 import com.inktrail.reader.engine.paginator.Paginator
 import com.inktrail.reader.engine.search.ReadingAnchor
 import com.inktrail.reader.engine.search.SearchHit
+import com.inktrail.reader.engine.search.SearchHitCoordSpace
 import com.inktrail.reader.engine.search.SpoilerFreeFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
-import kotlin.math.abs
+import kotlin.coroutines.coroutineContext
 
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
@@ -60,6 +69,14 @@ class ReaderViewModel @Inject constructor(
 
     private val lruCache = ChapterLruCache(maxCapacity = 3)
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val progressWriter = ReadingProgressWriter(scope = persistScope) { snapshot ->
+        bookRepository.updateReadingProgress(
+            bookId = snapshot.bookId,
+            chapterIndex = snapshot.chapterIndex,
+            charOffset = snapshot.charOffset,
+            coordSpace = snapshot.coordSpace
+        )
+    }
 
     private var paginationSpec: PaginationSpec? = null
     private var measureCallback: MeasureCallback? = null
@@ -67,13 +84,17 @@ class ReaderViewModel @Inject constructor(
     private var anchorInitialized = false
     private var anchorChapterIndex = 0
     private var anchorCharOffset = 0
+    private var anchorCoordSpace = TextCoordSpace.SOURCE_TEXT
     private var currentPageEndOffset = 0
 
     private var isUserScrolling = false
     private var pendingWindowRebuild = false
-    private var loadWindowJob: Job? = null
+    private var activeLoadJob: Job? = null
+    private var preloadJob: Job? = null
+    private var activeRefreshGeneration = 0L
     private var searchJob: Job? = null
-    private var lastPersistedAnchor: Pair<Int, Int>? = null
+    private var lastReadAtTouched = false
+    private var lastReadAtJob: Job? = null
     private var allBookAnnotations: List<HighlightRange> = emptyList()
     private var oversizedWarningDismissed = false
 
@@ -101,10 +122,34 @@ class ReaderViewModel @Inject constructor(
                     return@collect
                 }
 
+                if (!lastReadAtTouched) {
+                    lastReadAtTouched = true
+                    lastReadAtJob = persistScope.launch {
+                        withContext(NonCancellable) {
+                            try {
+                                bookRepository.touchLastReadAt(bookId)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                // Ignore transient lastReadAt update failure
+                            }
+                        }
+                    }
+                }
+
                 if (!anchorInitialized && chapters.isNotEmpty()) {
                     anchorInitialized = true
                     anchorChapterIndex = book.currentChapterIndex.coerceIn(0, chapters.lastIndex)
                     anchorCharOffset = book.currentCharOffset.coerceAtLeast(0)
+                    anchorCoordSpace = book.coordSpace
+                    progressWriter.markPersisted(
+                        ReadingProgressSnapshot(
+                            bookId = bookId,
+                            chapterIndex = book.currentChapterIndex,
+                            charOffset = book.currentCharOffset,
+                            coordSpace = book.coordSpace
+                        )
+                    )
                 } else if (chapters.isNotEmpty()) {
                     anchorChapterIndex = anchorChapterIndex.coerceIn(0, chapters.lastIndex)
                 }
@@ -126,7 +171,8 @@ class ReaderViewModel @Inject constructor(
                         chapters = chapters,
                         currentChapterIndex = anchorChapterIndex,
                         currentCharOffset = anchorCharOffset,
-                        preferences = prefs
+                        preferences = prefs,
+                        pendingSelection = if (cleanerChanged) null else it.pendingSelection
                     )
                 }
 
@@ -166,18 +212,43 @@ class ReaderViewModel @Inject constructor(
         val spoilerAnchor = currentSpoilerAnchor()
         val spoilerFree = _uiState.value.preferences.spoilerFreeMode
         val groupedHighlights = allBookAnnotations
+            .asSequence()
             .filter { !it.isBookmark }
             .groupBy { it.chapterIndex }
+            .mapValues { (chapterIndex, highlights) ->
+                projectChapterHighlightsToDisplay(chapterIndex, highlights)
+            }
+            .filterValues { it.isNotEmpty() }
         val isBookmarked = allBookAnnotations.any {
             it.isBookmark && it.chapterIndex == anchorChapterIndex
         }
-        val visibleList = SpoilerFreeFilter.filter(
-            items = allBookAnnotations,
-            anchor = spoilerAnchor,
-            spoilerFreeMode = spoilerFree,
-            chapterIndexOf = { it.chapterIndex },
-            endOffsetOf = { it.endOffset }
-        )
+        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
+        val currentEntry = lruCache.peek(anchorChapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        }
+        val currentChapterFullyRead = currentEntry != null &&
+            spoilerAnchor.charOffset >= currentEntry.offsetMapping.sourceLength
+        val visibleList = if (!spoilerFree) {
+            allBookAnnotations
+        } else {
+            allBookAnnotations.filter { item ->
+                when (item.coordSpace) {
+                    TextCoordSpace.SOURCE_TEXT -> SpoilerFreeFilter.isAllowed(
+                        chapterIndex = item.chapterIndex,
+                        matchEndOffset = item.endOffset,
+                        anchor = spoilerAnchor,
+                        spoilerFreeMode = true
+                    )
+                    TextCoordSpace.LEGACY_DISPLAY -> {
+                        // Never compare a historical LEGACY_DISPLAY endOffset against SourceText anchor.
+                        // Conservatively allow only strictly prior chapters, or the current chapter once
+                        // the user has reached the end of the chapter.
+                        item.chapterIndex < spoilerAnchor.chapterIndex ||
+                            (item.chapterIndex == spoilerAnchor.chapterIndex && currentChapterFullyRead)
+                    }
+                }
+            }
+        }
 
         _uiState.update {
             it.copy(
@@ -188,8 +259,62 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Projects persisted chapter highlights into current `DisplayText` half-open intervals
+     * `[displayStartOffset, displayEndOffset)` without silent clamping:
+     * - [TextCoordSpace.SOURCE_TEXT]: validates bounds against `offsetMapping.sourceLength` and maps
+     *   via `sourceRangeToDisplay`; out-of-bounds or fully-deleted (empty) intervals are skipped.
+     * - [TextCoordSpace.LEGACY_DISPLAY]: never treated as `SourceText`; rendered as-is only if
+     *   strictly within current `cleanedText` bounds, otherwise skipped on canvas (still visible in list).
+     */
+    private fun projectChapterHighlightsToDisplay(
+        chapterIndex: Int,
+        highlights: List<HighlightRange>
+    ): List<DisplayHighlight> {
+        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(chapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        } ?: return emptyList()
+        val mapping = entry.offsetMapping
+        val displayLen = entry.cleanedText.length
+        if (displayLen == 0) return emptyList()
+
+        val projected = ArrayList<DisplayHighlight>(highlights.size)
+        for (h in highlights) {
+            when (h.coordSpace) {
+                TextCoordSpace.SOURCE_TEXT -> {
+                    if (h.startOffset < 0 || h.endOffset <= h.startOffset || h.endOffset > mapping.sourceLength) {
+                        continue
+                    }
+                    val displayRange = mapping.sourceRangeToDisplay(h.startOffset, h.endOffset)
+                    if (!displayRange.isEmpty) {
+                        projected += DisplayHighlight(
+                            annotation = h,
+                            displayStartOffset = displayRange.start,
+                            displayEndOffset = displayRange.endExclusive
+                        )
+                    }
+                }
+                TextCoordSpace.LEGACY_DISPLAY -> {
+                    if (h.startOffset in 0 until displayLen && h.endOffset in (h.startOffset + 1)..displayLen) {
+                        projected += DisplayHighlight(
+                            annotation = h,
+                            displayStartOffset = h.startOffset,
+                            displayEndOffset = h.endOffset
+                        )
+                    }
+                }
+            }
+        }
+        return projected
+    }
+
     private fun currentSpoilerAnchor(): ReadingAnchor {
-        val boundaryOffset = maxOf(anchorCharOffset, currentPageEndOffset)
+        val boundaryOffset = if (anchorCoordSpace == TextCoordSpace.SOURCE_TEXT) {
+            maxOf(anchorCharOffset, currentPageEndOffset)
+        } else {
+            currentPageEndOffset
+        }
         return ReadingAnchor(
             chapterIndex = anchorChapterIndex,
             charOffset = boundaryOffset
@@ -219,29 +344,50 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun onPageSettled(item: ReaderPageItem) {
+        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(item.chapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        } ?: return
+
+        val sliceMatchesEntry = entry.pages.getOrNull(item.pageInChapter) == item.slice ||
+            (entry.pages.isEmpty() &&
+                item.slice.startCharOffset == 0 &&
+                item.slice.endCharOffset == 0 &&
+                item.slice.text.isEmpty())
+        if (!sliceMatchesEntry) {
+            // Ignore stale page callbacks emitted from a superseded cleaner/pagination generation.
+            return
+        }
+
+        val sourceStart = entry.offsetMapping.displayOffsetToSource(item.slice.startCharOffset, MappingBias.START)
+        val sourceEnd = entry.offsetMapping.displayOffsetToSource(item.slice.endCharOffset, MappingBias.END)
+
         val chapterChanged = item.chapterIndex != anchorChapterIndex
         if (!chapterChanged &&
-            item.slice.startCharOffset == anchorCharOffset &&
+            anchorCoordSpace == TextCoordSpace.SOURCE_TEXT &&
+            sourceStart == anchorCharOffset &&
+            sourceEnd == currentPageEndOffset &&
             !pendingWindowRebuild
         ) {
             return
         }
         anchorChapterIndex = item.chapterIndex
-        anchorCharOffset = item.slice.startCharOffset
-        currentPageEndOffset = item.slice.endCharOffset
+        anchorCharOffset = sourceStart
+        anchorCoordSpace = TextCoordSpace.SOURCE_TEXT
+        currentPageEndOffset = sourceEnd
 
         _uiState.update {
             it.copy(
                 currentChapterIndex = item.chapterIndex,
-                currentCharOffset = item.slice.startCharOffset,
-                currentPageEndOffset = item.slice.endCharOffset,
+                currentCharOffset = sourceStart,
+                currentPageEndOffset = sourceEnd,
                 currentPageInChapter = item.pageInChapter,
                 currentChapterTotalPages = item.totalPagesInChapter
             )
         }
 
         refreshAnnotationProjection()
-        persistProgressAsync(anchorChapterIndex, anchorCharOffset)
+        persistProgressAsync(anchorChapterIndex, anchorCharOffset, TextCoordSpace.SOURCE_TEXT)
 
         if (chapterChanged) {
             scheduleWindowRefresh()
@@ -296,28 +442,32 @@ class ReaderViewModel @Inject constructor(
         chapterIndex: Int,
         targetCharOffset: Int = 0,
         recordReturnAnchor: Boolean = false,
-        keepMenuOpen: Boolean = false
+        keepMenuOpen: Boolean = false,
+        targetCoordSpace: TextCoordSpace = TextCoordSpace.SOURCE_TEXT
     ) {
         val chapters = _uiState.value.chapters
         if (chapters.isEmpty()) return
         val safeIndex = chapterIndex.coerceIn(0, chapters.lastIndex)
         val newReturnAnchor = if (recordReturnAnchor && safeIndex != anchorChapterIndex) {
-            _uiState.value.jumpReturnAnchor ?: JumpReturnAnchor(
-                chapterIndex = anchorChapterIndex,
-                charOffset = anchorCharOffset,
-                chapterTitle = _uiState.value.currentChapterTitle
-            )
+            _uiState.value.jumpReturnAnchor ?: resolveCurrentSourceAnchorOffsetOrNull()?.let { returnOffset ->
+                JumpReturnAnchor(
+                    chapterIndex = anchorChapterIndex,
+                    charOffset = returnOffset,
+                    chapterTitle = _uiState.value.currentChapterTitle
+                )
+            }
         } else {
             _uiState.value.jumpReturnAnchor
         }
         anchorChapterIndex = safeIndex
         anchorCharOffset = targetCharOffset.coerceAtLeast(0)
-        currentPageEndOffset = anchorCharOffset
+        anchorCoordSpace = targetCoordSpace
+        currentPageEndOffset = if (targetCoordSpace == TextCoordSpace.SOURCE_TEXT) anchorCharOffset else 0
         _uiState.update {
             it.copy(
                 currentChapterIndex = safeIndex,
                 currentCharOffset = anchorCharOffset,
-                currentPageEndOffset = anchorCharOffset,
+                currentPageEndOffset = currentPageEndOffset,
                 jumpReturnAnchor = newReturnAnchor,
                 isMenuVisible = if (keepMenuOpen) it.isMenuVisible else false,
                 activePanel = ReaderPanel.NONE,
@@ -325,8 +475,27 @@ class ReaderViewModel @Inject constructor(
             )
         }
         refreshAnnotationProjection()
-        persistProgressAsync(anchorChapterIndex, anchorCharOffset)
+        if (targetCoordSpace == TextCoordSpace.SOURCE_TEXT) {
+            persistProgressAsync(anchorChapterIndex, anchorCharOffset, TextCoordSpace.SOURCE_TEXT)
+        }
         scheduleWindowRefresh()
+    }
+
+    private fun resolveCurrentSourceAnchorOffsetOrNull(): Int? {
+        if (anchorCoordSpace == TextCoordSpace.SOURCE_TEXT) {
+            return anchorCharOffset.coerceAtLeast(0)
+        }
+        val state = _uiState.value
+        val activePage = state.pages.getOrNull(state.targetPagerIndex) ?: return null
+        val currentCleanerOptions = state.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(anchorChapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        } ?: return null
+        if (activePage.chapterIndex != anchorChapterIndex) return null
+        val sliceMatches = entry.pages.getOrNull(activePage.pageInChapter) == activePage.slice ||
+            (entry.pages.isEmpty() && activePage.slice.startCharOffset == 0 && activePage.slice.endCharOffset == 0)
+        if (!sliceMatches) return null
+        return entry.offsetMapping.displayOffsetToSource(activePage.slice.startCharOffset, MappingBias.START)
     }
 
     fun returnToPreviousPosition() {
@@ -409,15 +578,32 @@ class ReaderViewModel @Inject constructor(
     fun savePendingSelectionHighlight(colorHex: Long, noteContent: String?) {
         val sel = _uiState.value.pendingSelection ?: return
         _uiState.update { it.copy(pendingSelection = null) }
+        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(sel.chapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        } ?: return
+        val dispLen = entry.offsetMapping.displayLength
+        if (sel.startOffset !in 0..dispLen || sel.endOffset !in (sel.startOffset + 1)..dispLen) {
+            return
+        }
+        if (entry.cleanedText.substring(sel.startOffset, sel.endOffset) != sel.selectedText) {
+            return
+        }
+        val sourceRange = entry.offsetMapping.displayRangeToSource(sel.startOffset, sel.endOffset)
+        if (sourceRange.isEmpty) return
+
+        val sourceExcerpt = entry.rawText.substring(sourceRange.start, sourceRange.endExclusive)
         viewModelScope.launch {
             manageAnnotationUseCase.addOrMergeHighlight(
                 bookId = bookId,
                 chapterIndex = sel.chapterIndex,
-                startOffset = sel.startOffset,
-                endOffset = sel.endOffset,
-                selectedText = sel.selectedText,
+                startOffset = sourceRange.start,
+                endOffset = sourceRange.endExclusive,
+                selectedText = sourceExcerpt,
                 colorHex = colorHex,
-                noteContent = noteContent
+                noteContent = noteContent,
+                coordSpace = TextCoordSpace.SOURCE_TEXT,
+                chapterSourceText = entry.rawText
             )
         }
     }
@@ -425,12 +611,28 @@ class ReaderViewModel @Inject constructor(
     fun erasePendingSelectionHighlight() {
         val sel = _uiState.value.pendingSelection ?: return
         _uiState.update { it.copy(pendingSelection = null) }
+        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(sel.chapterIndex)?.takeIf {
+            it.cleanerOptions == currentCleanerOptions
+        } ?: return
+        val dispLen = entry.offsetMapping.displayLength
+        if (sel.startOffset !in 0..dispLen || sel.endOffset !in (sel.startOffset + 1)..dispLen) {
+            return
+        }
+        if (entry.cleanedText.substring(sel.startOffset, sel.endOffset) != sel.selectedText) {
+            return
+        }
+        val sourceRange = entry.offsetMapping.displayRangeToSource(sel.startOffset, sel.endOffset)
+        if (sourceRange.isEmpty) return
+
         viewModelScope.launch {
             manageAnnotationUseCase.eraseHighlightRange(
                 bookId = bookId,
                 chapterIndex = sel.chapterIndex,
-                eraseStart = sel.startOffset,
-                eraseEnd = sel.endOffset
+                eraseStart = sourceRange.start,
+                eraseEnd = sourceRange.endExclusive,
+                coordSpace = TextCoordSpace.SOURCE_TEXT,
+                chapterSourceText = entry.rawText
             )
         }
     }
@@ -461,6 +663,10 @@ class ReaderViewModel @Inject constructor(
 
     fun toggleCurrentChapterBookmark() {
         val state = _uiState.value
+        val bookmarkSourceOffset = resolveCurrentSourceAnchorOffsetOrNull()
+        if (bookmarkSourceOffset == null && !state.isCurrentChapterBookmarked) {
+            return
+        }
         val currentSlice = state.pages.getOrNull(state.targetPagerIndex)?.slice
         val preview = currentSlice?.text
             ?.replace('\n', ' ')
@@ -473,8 +679,9 @@ class ReaderViewModel @Inject constructor(
             val added = manageAnnotationUseCase.toggleBookmark(
                 bookId = bookId,
                 chapterIndex = anchorChapterIndex,
-                charOffset = anchorCharOffset,
-                previewText = preview
+                charOffset = bookmarkSourceOffset ?: 0,
+                previewText = preview,
+                coordSpace = TextCoordSpace.SOURCE_TEXT
             )
             _uiState.update {
                 it.copy(statusMessage = if (added) "已添加书签" else "已取消书签")
@@ -483,7 +690,11 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun jumpToAnnotation(annotation: HighlightRange) {
-        jumpToChapter(annotation.chapterIndex, annotation.startOffset)
+        jumpToChapter(
+            chapterIndex = annotation.chapterIndex,
+            targetCharOffset = annotation.startOffset,
+            targetCoordSpace = annotation.coordSpace
+        )
     }
 
     // --- Book Search & Anti-Spoiler ---
@@ -538,7 +749,15 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun jumpToSearchResult(hit: SearchHit) {
-        jumpToChapter(hit.chapterIndex, hit.matchStartOffset)
+        val targetSpace = when (hit.coordSpace) {
+            SearchHitCoordSpace.SOURCE_TEXT -> TextCoordSpace.SOURCE_TEXT
+            SearchHitCoordSpace.LEGACY_DISPLAY -> TextCoordSpace.LEGACY_DISPLAY
+        }
+        jumpToChapter(
+            chapterIndex = hit.chapterIndex,
+            targetCharOffset = hit.matchStartOffset,
+            targetCoordSpace = targetSpace
+        )
     }
 
     fun updateSpoilerFreeMode(enabled: Boolean) {
@@ -550,19 +769,36 @@ class ReaderViewModel @Inject constructor(
     // --- Typography & Cleaner Preferences ---
 
     fun updateFontSize(fontSizeSp: Float) {
-        viewModelScope.launch { preferencesRepository.updateFontSize(fontSizeSp) }
+        val clamped = fontSizeSp.coerceIn(ReaderPreferences.MIN_FONT_SIZE_SP, ReaderPreferences.MAX_FONT_SIZE_SP)
+        if (_uiState.value.preferences.fontSizeSp == clamped) return
+        viewModelScope.launch { preferencesRepository.updateFontSize(clamped) }
     }
 
     fun updateLineHeight(multiplier: Float) {
-        viewModelScope.launch { preferencesRepository.updateLineHeight(multiplier) }
+        val clamped = multiplier.coerceIn(
+            ReaderPreferences.MIN_LINE_HEIGHT_MULTIPLIER,
+            ReaderPreferences.MAX_LINE_HEIGHT_MULTIPLIER
+        )
+        if (_uiState.value.preferences.lineHeightMultiplier == clamped) return
+        viewModelScope.launch { preferencesRepository.updateLineHeight(clamped) }
     }
 
     fun updateHorizontalMargin(marginDp: Int) {
-        viewModelScope.launch { preferencesRepository.updateHorizontalMargin(marginDp) }
+        val clamped = marginDp.coerceIn(
+            ReaderPreferences.MIN_HORIZONTAL_MARGIN_DP,
+            ReaderPreferences.MAX_HORIZONTAL_MARGIN_DP
+        )
+        if (_uiState.value.preferences.horizontalMarginDp == clamped) return
+        viewModelScope.launch { preferencesRepository.updateHorizontalMargin(clamped) }
     }
 
     fun updateParagraphSpacing(spacingDp: Int) {
-        viewModelScope.launch { preferencesRepository.updateParagraphSpacing(spacingDp) }
+        val clamped = spacingDp.coerceIn(
+            ReaderPreferences.MIN_PARAGRAPH_SPACING_DP,
+            ReaderPreferences.MAX_PARAGRAPH_SPACING_DP
+        )
+        if (_uiState.value.preferences.paragraphSpacingDp == clamped) return
+        viewModelScope.launch { preferencesRepository.updateParagraphSpacing(clamped) }
     }
 
     fun updateTheme(theme: ReaderTheme) {
@@ -594,7 +830,13 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun updateReaderBrightness(brightness: Float) {
-        viewModelScope.launch { preferencesRepository.updateReaderBrightness(brightness) }
+        val clamped = if (brightness < 0f) {
+            ReaderPreferences.FOLLOW_SYSTEM_BRIGHTNESS
+        } else {
+            brightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+        }
+        if (_uiState.value.preferences.readerBrightness == clamped) return
+        viewModelScope.launch { preferencesRepository.updateReaderBrightness(clamped) }
     }
 
     fun showStatusMessage(message: String) {
@@ -661,20 +903,35 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun persistProgressImmediate() {
-        if (!anchorInitialized) return
-        persistProgressAsync(anchorChapterIndex, anchorCharOffset, force = true)
+        if (!anchorInitialized || anchorCoordSpace != TextCoordSpace.SOURCE_TEXT) return
+        progressWriter.flushAsync(
+            ReadingProgressSnapshot(
+                bookId = bookId,
+                chapterIndex = anchorChapterIndex,
+                charOffset = anchorCharOffset,
+                coordSpace = TextCoordSpace.SOURCE_TEXT
+            )
+        )
     }
 
-    private fun persistProgressAsync(chapterIndex: Int, charOffset: Int, force: Boolean = false) {
-        val candidate = chapterIndex to charOffset
-        if (!force && lastPersistedAnchor == candidate) return
-        lastPersistedAnchor = candidate
-        persistScope.launch {
-            withContext(NonCancellable) {
-                bookRepository.updateReadingProgress(bookId, chapterIndex, charOffset)
-            }
-        }
+    private fun persistProgressAsync(
+        chapterIndex: Int,
+        charOffset: Int,
+        coordSpace: TextCoordSpace
+    ) {
+        progressWriter.submit(
+            ReadingProgressSnapshot(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                charOffset = charOffset,
+                coordSpace = coordSpace
+            )
+        )
     }
+
+    private data class ChapterReadyOutcome(
+        val showOversizedWarning: Boolean = false
+    )
 
     private fun scheduleWindowRefresh() {
         val book = _uiState.value.book ?: return
@@ -690,42 +947,60 @@ class ReaderViewModel @Inject constructor(
                 it.cleanerOptions == cleanerOptions && it.paginationSpec == spec
             } == true
 
-        loadWindowJob?.cancel()
-        loadWindowJob = viewModelScope.launch {
+        val refreshGeneration = ++activeRefreshGeneration
+        // Cancel any in-flight neighbor preload AND superseded active load so the new active
+        // chapter enters the dedicated single-thread pagination queue with top priority.
+        preloadJob?.cancel()
+        preloadJob = null
+        activeLoadJob?.cancel()
+        activeLoadJob = viewModelScope.launch {
             try {
-                ensureChapterReady(
+                val activeOutcome = ensureChapterReady(
                     book = book,
                     chapter = chapters[targetChapterIdx],
                     cleanerOptions = cleanerOptions,
                     spec = spec,
                     callback = callback,
-                    isActiveChapter = true
+                    isActiveChapter = true,
+                    refreshGeneration = refreshGeneration
                 )
+                coroutineContext.ensureActive()
+                if (refreshGeneration != activeRefreshGeneration || targetChapterIdx != anchorChapterIndex) {
+                    return@launch
+                }
+
+                if (activeOutcome.showOversizedWarning) {
+                    _uiState.update { it.copy(oversizedLineWarningVisible = true) }
+                }
+
                 if (!activeAlreadyInWindow) {
                     emitWindowFromCache()
                 }
 
                 val neighborIndices = listOf(targetChapterIdx + 1, targetChapterIdx - 1)
                     .filter { it in chapters.indices }
-                for (neighborIdx in neighborIndices) {
-                    ensureChapterReady(
+                if (neighborIndices.isNotEmpty()) {
+                    preloadJob = launchNeighborPreload(
                         book = book,
-                        chapter = chapters[neighborIdx],
+                        chapters = chapters,
+                        targetChapterIdx = targetChapterIdx,
+                        neighborIndices = neighborIndices,
                         cleanerOptions = cleanerOptions,
                         spec = spec,
                         callback = callback,
-                        isActiveChapter = false
+                        refreshGeneration = refreshGeneration
                     )
-                }
-
-                if (isUserScrolling) {
-                    pendingWindowRebuild = true
-                } else {
-                    emitWindowFromCache()
+                } else if (activeAlreadyInWindow) {
+                    if (isUserScrolling) {
+                        pendingWindowRebuild = true
+                    } else {
+                        emitWindowFromCache()
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (missing: BookFileMissingException) {
+                if (refreshGeneration != activeRefreshGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -734,6 +1009,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
             } catch (t: Throwable) {
+                if (refreshGeneration != activeRefreshGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -744,58 +1020,137 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    private fun launchNeighborPreload(
+        book: Book,
+        chapters: List<Chapter>,
+        targetChapterIdx: Int,
+        neighborIndices: List<Int>,
+        cleanerOptions: TextCleanerOptions,
+        spec: PaginationSpec,
+        callback: MeasureCallback,
+        refreshGeneration: Long
+    ): Job = viewModelScope.launch {
+        for (neighborIdx in neighborIndices) {
+            coroutineContext.ensureActive()
+            if (refreshGeneration != activeRefreshGeneration || targetChapterIdx != anchorChapterIndex) {
+                return@launch
+            }
+            try {
+                ensureChapterReady(
+                    book = book,
+                    chapter = chapters[neighborIdx],
+                    cleanerOptions = cleanerOptions,
+                    spec = spec,
+                    callback = callback,
+                    isActiveChapter = false,
+                    refreshGeneration = refreshGeneration
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Neighbor preload failures must never overwrite or disrupt the active chapter UI.
+            }
+        }
+
+        coroutineContext.ensureActive()
+        if (refreshGeneration != activeRefreshGeneration || targetChapterIdx != anchorChapterIndex) {
+            return@launch
+        }
+
+        // Refresh active chapter recency so it stays MRU after preloading neighbors.
+        lruCache.get(targetChapterIdx)
+
+        if (isUserScrolling) {
+            pendingWindowRebuild = true
+        } else {
+            emitWindowFromCache()
+        }
+    }
+
     private suspend fun ensureChapterReady(
         book: Book,
         chapter: Chapter,
         cleanerOptions: TextCleanerOptions,
         spec: PaginationSpec,
         callback: MeasureCallback,
-        isActiveChapter: Boolean
-    ) {
+        isActiveChapter: Boolean,
+        refreshGeneration: Long
+    ): ChapterReadyOutcome {
         val cached = lruCache.get(chapter.chapterIndex)
         if (cached != null && cached.cleanerOptions == cleanerOptions && cached.paginationSpec == spec) {
-            return
+            return ChapterReadyOutcome()
         }
 
-        val (rawText, cleanedText) = if (cached != null) {
-            val updatedCleaned = if (cached.cleanerOptions == cleanerOptions) {
-                cached.cleanedText
+        val (rawText, cleanedText, offsetMapping) = if (cached != null) {
+            if (cached.cleanerOptions == cleanerOptions) {
+                Triple(cached.rawText, cached.cleanedText, cached.offsetMapping)
             } else {
-                val newClean = loadChapterPagesUseCase.cleanText(cached.rawText, cleanerOptions)
-                if (isActiveChapter) {
-                    val remapped = remapAnchorForTextChange(
-                        oldText = cached.cleanedText,
-                        oldOffset = anchorCharOffset,
-                        newText = newClean
-                    )
-                    if (remapped != anchorCharOffset) {
-                        anchorCharOffset = remapped
-                        _uiState.update { it.copy(currentCharOffset = remapped) }
-                        persistProgressAsync(anchorChapterIndex, remapped)
-                    }
-                }
-                newClean
+                val cleaned = loadChapterPagesUseCase.cleanTextWithMappingAsync(cached.rawText, cleanerOptions)
+                Triple(cached.rawText, cleaned.text, cleaned.mapping)
             }
-            cached.rawText to updatedCleaned
         } else {
-            loadChapterPagesUseCase.loadCleanChapterText(book, chapter, cleanerOptions)
+            val loaded = loadChapterPagesUseCase.loadCleanChapterText(book, chapter, cleanerOptions)
+            Triple(loaded.rawText, loaded.cleanedText, loaded.offsetMapping)
         }
 
-        if (isActiveChapter && !oversizedWarningDismissed && hasOversizedSingleLine(cleanedText)) {
-            _uiState.update { it.copy(oversizedLineWarningVisible = true) }
+        coroutineContext.ensureActive()
+        if (refreshGeneration != activeRefreshGeneration) {
+            throw CancellationException("Refresh superseded before pagination")
         }
 
-        val (pages, _) = loadChapterPagesUseCase.paginate(cleanedText, 0, callback)
+        val currentContext = coroutineContext
+        val (pages, _) = try {
+            loadChapterPagesUseCase.paginateAsync(
+                cleanedText = cleanedText,
+                anchorCharOffset = 0,
+                measureCallback = callback,
+                isCancelled = {
+                    !currentContext.isActive ||
+                        refreshGeneration != activeRefreshGeneration ||
+                        (isActiveChapter && chapter.chapterIndex != anchorChapterIndex)
+                }
+            )
+        } catch (cancelled: PaginationCancelledException) {
+            throw CancellationException("Pagination cancelled", cancelled)
+        }
+
+        coroutineContext.ensureActive()
+        if (refreshGeneration != activeRefreshGeneration) {
+            throw CancellationException("Refresh superseded after pagination")
+        }
+        if (isActiveChapter && chapter.chapterIndex != anchorChapterIndex) {
+            throw CancellationException("Active chapter changed during pagination")
+        }
+
+        val showOversized = if (isActiveChapter && !oversizedWarningDismissed) {
+            loadChapterPagesUseCase.hasOversizedSingleLineAsync(cleanedText, OVERSIZED_LINE_CHAR_THRESHOLD)
+        } else {
+            false
+        }
+
+        coroutineContext.ensureActive()
+        if (refreshGeneration != activeRefreshGeneration) {
+            throw CancellationException("Refresh superseded after oversized line scan")
+        }
+        if (isActiveChapter && chapter.chapterIndex != anchorChapterIndex) {
+            throw CancellationException("Active chapter changed after oversized line scan")
+        }
+
         lruCache.put(
             CachedChapter(
                 chapterIndex = chapter.chapterIndex,
                 title = chapter.title,
                 rawText = rawText,
                 cleanedText = cleanedText,
+                offsetMapping = offsetMapping,
                 cleanerOptions = cleanerOptions,
                 paginationSpec = spec,
                 pages = pages
             )
+        )
+
+        return ChapterReadyOutcome(
+            showOversizedWarning = showOversized
         )
     }
 
@@ -828,17 +1183,33 @@ class ReaderViewModel @Inject constructor(
         appendChapterPages(windowItems, currEntry)
         nextEntry?.let { appendChapterPages(windowItems, it) }
 
-        val targetPageInChapter = paginator.findPageIndexForOffset(currEntry.pages, anchorCharOffset)
+        val displayAnchorOffset = when (anchorCoordSpace) {
+            TextCoordSpace.SOURCE_TEXT -> {
+                val safeSource = anchorCharOffset.coerceIn(0, currEntry.offsetMapping.sourceLength)
+                currEntry.offsetMapping.sourceOffsetToDisplay(safeSource, MappingBias.START)
+            }
+            TextCoordSpace.LEGACY_DISPLAY -> {
+                // Safe degradation for unmigrated legacy offsets: clamp directly into current
+                // DisplayText without pretending the legacy offset was converted to SourceText.
+                anchorCharOffset.coerceIn(0, currEntry.cleanedText.length)
+            }
+        }
+
+        val targetPageInChapter = paginator.findPageIndexForOffset(currEntry.pages, displayAnchorOffset)
         val targetPagerIdx = (currentStartOffsetInWindow + targetPageInChapter)
             .coerceIn(0, (windowItems.size - 1).coerceAtLeast(0))
         val targetSlice = currEntry.pages.getOrNull(targetPageInChapter)
         if (targetSlice != null) {
-            currentPageEndOffset = targetSlice.endCharOffset
+            val safeDispEnd = targetSlice.endCharOffset.coerceIn(0, currEntry.offsetMapping.displayLength)
+            currentPageEndOffset = currEntry.offsetMapping.displayOffsetToSource(safeDispEnd, MappingBias.END)
+        } else {
+            currentPageEndOffset = 0
         }
 
         _uiState.update { state ->
             state.copy(
                 currentChapterIndex = currIdx,
+                currentCharOffset = anchorCharOffset,
                 currentPageEndOffset = currentPageEndOffset,
                 currentPageInChapter = targetPageInChapter,
                 currentChapterTotalPages = currEntry.pages.size.coerceAtLeast(1),
@@ -877,7 +1248,34 @@ class ReaderViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        persistProgressImmediate()
+        preloadJob?.cancel()
+        preloadJob = null
+        activeLoadJob?.cancel()
+        activeLoadJob = null
+        val finalSnapshot = if (anchorInitialized && anchorCoordSpace == TextCoordSpace.SOURCE_TEXT) {
+            ReadingProgressSnapshot(
+                bookId = bookId,
+                chapterIndex = anchorChapterIndex,
+                charOffset = anchorCharOffset,
+                coordSpace = TextCoordSpace.SOURCE_TEXT
+            )
+        } else {
+            null
+        }
+        val progressBarrier = progressWriter.enqueueAndGetBarrier(finalSnapshot)
+        val touchJob = lastReadAtJob
+        if (progressBarrier == null && (touchJob == null || !touchJob.isActive)) {
+            persistScope.cancel()
+        } else {
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            persistScope.launch(start = CoroutineStart.ATOMIC) {
+                withContext(NonCancellable) {
+                    touchJob?.join()
+                    progressBarrier?.await()
+                    persistScope.cancel()
+                }
+            }
+        }
         super.onCleared()
     }
 
@@ -947,39 +1345,6 @@ class ReaderViewModel @Inject constructor(
                 right = (left + 1).coerceAtMost(text.length)
             }
             return left to right
-        }
-
-        internal fun remapAnchorForTextChange(
-            oldText: String,
-            oldOffset: Int,
-            newText: String
-        ): Int {
-            if (newText.isEmpty()) return 0
-            if (oldText.isEmpty() || oldOffset <= 0) return 0
-            val clampedOld = oldOffset.coerceIn(0, (oldText.length - 1).coerceAtLeast(0))
-            val ratio = clampedOld.toFloat() / oldText.length.toFloat()
-            val expectedNew = (ratio * newText.length).toInt().coerceIn(0, newText.lastIndex)
-
-            val rawFragment = oldText.substring(clampedOld, minOf(oldText.length, clampedOld + 24))
-                .replace(Regex("""[\s\u3000]+"""), "")
-            val needle = rawFragment.take(6)
-            if (needle.length >= 2) {
-                var bestMatch: Int? = null
-                var bestDist = Int.MAX_VALUE
-                var searchFrom = 0
-                while (searchFrom < newText.length) {
-                    val idx = newText.indexOf(needle.take(3), startIndex = searchFrom)
-                    if (idx < 0) break
-                    val dist = abs(idx - expectedNew)
-                    if (dist < bestDist) {
-                        bestDist = dist
-                        bestMatch = idx
-                    }
-                    searchFrom = idx + 1
-                }
-                if (bestMatch != null) return bestMatch
-            }
-            return expectedNew
         }
     }
 }

@@ -1,5 +1,15 @@
 package com.inktrail.reader.engine.search
 
+import com.inktrail.reader.engine.cleaner.TextOffsetMapping
+
+/**
+ * Coordinate space for [SearchHit.matchStartOffset] and [SearchHit.matchEndOffset].
+ */
+enum class SearchHitCoordSpace {
+    LEGACY_DISPLAY,
+    SOURCE_TEXT
+}
+
 /**
  * Current reading position used as the anti-spoiler boundary.
  */
@@ -55,7 +65,8 @@ data class SearchHit(
     val matchEndOffset: Int,
     val snippet: String,
     val highlightStartInSnippet: Int,
-    val highlightEndInSnippet: Int
+    val highlightEndInSnippet: Int,
+    val coordSpace: SearchHitCoordSpace = SearchHitCoordSpace.LEGACY_DISPLAY
 )
 
 /**
@@ -73,6 +84,22 @@ data class ChapterTextSource(
  */
 class BookSearchEngine {
 
+    /**
+     * Fast candidate pre-check using the exact same matching semantics as [searchInChapter]
+     * (`indexOf(..., ignoreCase = ignoreCase)`) so callers can skip offset-mapping allocation
+     * on chapters with zero possible matches without any risk of false negatives.
+     */
+    fun hasCandidateMatch(
+        chapterText: String,
+        query: String,
+        ignoreCase: Boolean = true
+    ): Boolean {
+        if (query.isEmpty() || chapterText.isEmpty() || query.length > chapterText.length) {
+            return false
+        }
+        return chapterText.indexOf(query, startIndex = 0, ignoreCase = ignoreCase) >= 0
+    }
+
     fun searchInChapter(
         chapterIndex: Int,
         chapterTitle: String,
@@ -82,9 +109,15 @@ class BookSearchEngine {
         spoilerFreeMode: Boolean = false,
         ignoreCase: Boolean = true,
         contextBefore: Int = DEFAULT_CONTEXT_BEFORE,
-        contextAfter: Int = DEFAULT_CONTEXT_AFTER
+        contextAfter: Int = DEFAULT_CONTEXT_AFTER,
+        offsetMapping: TextOffsetMapping? = null
     ): List<SearchHit> {
         if (query.isEmpty() || chapterText.isEmpty()) return emptyList()
+        if (offsetMapping != null) {
+            require(offsetMapping.displayLength == chapterText.length) {
+                "offsetMapping.displayLength (${offsetMapping.displayLength}) != chapterText.length (${chapterText.length})"
+            }
+        }
         if (spoilerFreeMode && anchor != null && chapterIndex > anchor.chapterIndex) {
             return emptyList()
         }
@@ -95,9 +128,28 @@ class BookSearchEngine {
             val matchStart = chapterText.indexOf(query, startIndex = searchFrom, ignoreCase = ignoreCase)
             if (matchStart < 0) break
             val matchEnd = matchStart + query.length
+            val nextSearchFrom = matchStart + query.length.coerceAtLeast(1)
+
+            val hitStart: Int
+            val hitEnd: Int
+            val hitCoordSpace: SearchHitCoordSpace
+            if (offsetMapping != null) {
+                val sourceRange = offsetMapping.displayRangeToSource(matchStart, matchEnd)
+                if (sourceRange.isEmpty) {
+                    searchFrom = nextSearchFrom
+                    continue
+                }
+                hitStart = sourceRange.start
+                hitEnd = sourceRange.endExclusive
+                hitCoordSpace = SearchHitCoordSpace.SOURCE_TEXT
+            } else {
+                hitStart = matchStart
+                hitEnd = matchEnd
+                hitCoordSpace = SearchHitCoordSpace.LEGACY_DISPLAY
+            }
 
             if (spoilerFreeMode && anchor != null &&
-                !SpoilerFreeFilter.isAllowed(chapterIndex, matchEnd, anchor, spoilerFreeMode = true)
+                !SpoilerFreeFilter.isAllowed(chapterIndex, hitEnd, anchor, spoilerFreeMode = true)
             ) {
                 break
             }
@@ -112,13 +164,14 @@ class BookSearchEngine {
             hits += SearchHit(
                 chapterIndex = chapterIndex,
                 chapterTitle = chapterTitle,
-                matchStartOffset = matchStart,
-                matchEndOffset = matchEnd,
+                matchStartOffset = hitStart,
+                matchEndOffset = hitEnd,
                 snippet = snippetData.snippet,
                 highlightStartInSnippet = snippetData.highlightStart,
-                highlightEndInSnippet = snippetData.highlightEnd
+                highlightEndInSnippet = snippetData.highlightEnd,
+                coordSpace = hitCoordSpace
             )
-            searchFrom = matchStart + query.length.coerceAtLeast(1)
+            searchFrom = nextSearchFrom
         }
         return hits
     }
