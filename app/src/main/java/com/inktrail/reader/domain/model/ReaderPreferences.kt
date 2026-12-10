@@ -48,11 +48,21 @@ data class ReaderPreferences(
     val normalizeParagraphIndent: Boolean = false,
     val focusLineMode: Boolean = false,
     val spoilerFreeMode: Boolean = false,
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = DEFAULT_USE_DYNAMIC_COLOR,
     val einkMode: Boolean = false
 ) {
+    /**
+     * User's preferred non-E-Ink reading paper palette, preserved even when global [einkMode] is active.
+     */
+    val preferredPaperTheme: ReaderTheme
+        get() = if (theme == ReaderTheme.E_INK) ReaderTheme.PAPER_WHITE else theme
+
+    /**
+     * Effective reading canvas theme: global [einkMode] takes unidirectional precedence while
+     * keeping [preferredPaperTheme] intact for when global E-Ink mode is turned off.
+     */
     val resolvedReaderTheme: ReaderTheme
-        get() = if (einkMode) ReaderTheme.E_INK else theme
+        get() = if (einkMode) ReaderTheme.E_INK else preferredPaperTheme
 
     fun toTextCleanerOptions(): TextCleanerOptions = TextCleanerOptions(
         enabled = cleanerEnabled,
@@ -82,5 +92,7 @@ data class ReaderPreferences(
         const val FOLLOW_SYSTEM_BRIGHTNESS = -1f
         const val MIN_BRIGHTNESS = 0.05f
         const val MAX_BRIGHTNESS = 1.0f
+
+        const val DEFAULT_USE_DYNAMIC_COLOR = false
     }
 }

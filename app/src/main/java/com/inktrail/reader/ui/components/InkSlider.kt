@@ -5,9 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,12 +26,45 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.inktrail.reader.ui.theme.LocalInkDesignTokens
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private fun snapSliderValue(
+    rawValue: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int
+): Float {
+    val start = range.start.takeIf { it.isFinite() } ?: 0f
+    val end = range.endInclusive.takeIf { it.isFinite() } ?: start
+    val safeMin = minOf(start, end)
+    val safeMax = maxOf(start, end)
+    if (!rawValue.isFinite()) {
+        return safeMin
+    }
+    val span = (safeMax - safeMin).takeIf { it > 0f } ?: return safeMin
+    val clamped = rawValue.coerceIn(safeMin, safeMax)
+    if (steps <= 0) return clamped
+    val rawFrac = ((clamped - safeMin) / span).coerceIn(0f, 1f)
+    val segments = steps + 1
+    val steppedFrac = (rawFrac * segments).roundToInt().toFloat() / segments.toFloat()
+    return (safeMin + steppedFrac * span).coerceIn(safeMin, safeMax)
+}
 
 /**
  * Minimalist ink-style slider replacing Material 3 expressive chunky tracks.
+ * Supports accessible range/step semantics, one-shot `SetProgress` commit, distinct
+ * end vs cancel / disabled interruption handling, and 48dp minimum touch height while keeping
+ * existing drag preview vs commit behavior intact.
  */
 @Composable
 fun InkSlider(
@@ -42,22 +78,78 @@ fun InkSlider(
     thumbBorderColor: Color = Color.White,
     trackHeight: Dp = 3.dp,
     modifier: Modifier = Modifier,
-    onValueChangeFinished: (() -> Unit)? = null
+    onValueChangeFinished: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+    stateDescription: String? = null,
+    disabledActiveTrackColor: Color = inkDisabledContentColor(LocalInkDesignTokens.current.isEink, activeTrackColor),
+    disabledInactiveTrackColor: Color = inkDisabledContainerColor(LocalInkDesignTokens.current.isEink, activeTrackColor),
+    disabledThumbColor: Color = disabledActiveTrackColor,
+    disabledThumbBorderColor: Color = thumbBorderColor,
+    onValueChangeCancelled: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
+    val dragSession = remember {
+        object {
+            var active = false
+        }
+    }
 
+    val safeStart = valueRange.start.takeIf { it.isFinite() } ?: 0f
+    val safeEnd = valueRange.endInclusive.takeIf { it.isFinite() } ?: safeStart
+    val safeRange = minOf(safeStart, safeEnd)..maxOf(safeStart, safeEnd)
+    val coercedValue = if (value.isFinite()) {
+        value.coerceIn(safeRange.start, safeRange.endInclusive)
+    } else {
+        safeRange.start
+    }
+
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestValue by rememberUpdatedState(coercedValue)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
-    val latestRange by rememberUpdatedState(valueRange)
+    val latestOnCancelled by rememberUpdatedState(onValueChangeCancelled)
+    val latestRange by rememberUpdatedState(safeRange)
     val latestSteps by rememberUpdatedState(steps)
 
-    val thumbRadiusTarget = if (isDragging) 9.5.dp else 7.5.dp
+    fun finishActiveDrag() {
+        if (!dragSession.active) return
+        dragSession.active = false
+        isDragging = false
+        latestOnFinished?.invoke()
+    }
+
+    fun cancelActiveDrag() {
+        if (!dragSession.active) return
+        dragSession.active = false
+        isDragging = false
+        latestOnCancelled?.invoke()
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            cancelActiveDrag()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cancelActiveDrag()
+        }
+    }
+
+    val thumbRadiusTarget = if (enabled && isDragging) 9.5.dp else 7.5.dp
     val thumbRadius by animateDpAsState(targetValue = thumbRadiusTarget, label = "thumbRadius")
 
-    val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val span = (safeRange.endInclusive - safeRange.start).takeIf { it > 0f } ?: 1f
+    val fraction = ((coercedValue - safeRange.start) / span).coerceIn(0f, 1f)
+
+    val resolvedActiveTrackColor = if (enabled) activeTrackColor else disabledActiveTrackColor
+    val resolvedInactiveTrackColor = if (enabled) inactiveTrackColor else disabledInactiveTrackColor
+    val resolvedThumbColor = if (enabled) thumbColor else disabledThumbColor
+    val resolvedThumbBorderColor = if (enabled) thumbBorderColor else disabledThumbBorderColor
 
     fun mapOffsetToValue(x: Float): Float {
         val pad = with(density) { 10.dp.toPx() }
@@ -65,45 +157,78 @@ fun InkSlider(
         val rawFrac = ((x - pad) / usable).coerceIn(0f, 1f)
         val range = latestRange
         val rangeSpan = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
-        val steppedFrac = if (latestSteps > 0) {
-            val segments = latestSteps + 1
-            (rawFrac * segments).roundToInt().toFloat() / segments.toFloat()
-        } else {
-            rawFrac
-        }
-        return (range.start + steppedFrac * rangeSpan).coerceIn(range.start, range.endInclusive)
+        return snapSliderValue(range.start + rawFrac * rangeSpan, range, latestSteps)
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .defaultMinSize(minHeight = InkMinimumTouchSize)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(valueRange, steps) {
+            .pointerInput(safeRange, steps) {
                 detectTapGestures { pos ->
+                    if (!latestEnabled) return@detectTapGestures
                     latestOnValueChange(mapOffsetToValue(pos.x))
                     latestOnFinished?.invoke()
                 }
             }
-            .pointerInput(valueRange, steps) {
+            .pointerInput(safeRange, steps) {
                 detectHorizontalDragGestures(
                     onDragStart = { pos ->
+                        if (!latestEnabled) {
+                            dragSession.active = false
+                            isDragging = false
+                            return@detectHorizontalDragGestures
+                        }
+                        dragSession.active = true
                         isDragging = true
                         latestOnValueChange(mapOffsetToValue(pos.x))
                     },
                     onDragEnd = {
-                        isDragging = false
-                        latestOnFinished?.invoke()
+                        if (latestEnabled) {
+                            finishActiveDrag()
+                        } else {
+                            cancelActiveDrag()
+                        }
                     },
                     onDragCancel = {
-                        isDragging = false
-                        latestOnFinished?.invoke()
+                        cancelActiveDrag()
                     },
                     onHorizontalDrag = { change, _ ->
+                        if (!latestEnabled || !dragSession.active) return@detectHorizontalDragGestures
                         change.consume()
                         latestOnValueChange(mapOffsetToValue(change.position.x))
                     }
                 )
+            }
+            .semantics(mergeDescendants = true) {
+                if (!contentDescription.isNullOrBlank()) {
+                    this.contentDescription = contentDescription
+                }
+                if (!stateDescription.isNullOrBlank()) {
+                    this.stateDescription = stateDescription
+                }
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = coercedValue,
+                    range = safeRange,
+                    steps = steps.coerceAtLeast(0)
+                )
+                if (!enabled) {
+                    disabled()
+                }
+                setProgress { targetValue ->
+                    if (!enabled || !targetValue.isFinite()) {
+                        return@setProgress false
+                    }
+                    val snapped = snapSliderValue(targetValue, latestRange, latestSteps)
+                    if (abs(snapped - latestValue) > 1e-4f) {
+                        latestOnValueChange(snapped)
+                        latestOnFinished?.invoke()
+                        true
+                    } else {
+                        false
+                    }
+                }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -116,7 +241,7 @@ fun InkSlider(
 
             // Inactive background track
             drawRoundRect(
-                color = inactiveTrackColor,
+                color = resolvedInactiveTrackColor,
                 topLeft = Offset(pad, centerY - trackH / 2f),
                 size = Size(usable, trackH),
                 cornerRadius = radius
@@ -126,7 +251,7 @@ fun InkSlider(
             val activeW = usable * fraction
             if (activeW > 0f) {
                 drawRoundRect(
-                    color = activeTrackColor,
+                    color = resolvedActiveTrackColor,
                     topLeft = Offset(pad, centerY - trackH / 2f),
                     size = Size(activeW, trackH),
                     cornerRadius = radius
@@ -136,7 +261,7 @@ fun InkSlider(
             // Thumb halo while dragging
             val thumbX = pad + activeW
             val tRadiusPx = thumbRadius.toPx()
-            if (isDragging) {
+            if (enabled && isDragging) {
                 drawCircle(
                     color = activeTrackColor.copy(alpha = 0.18f),
                     radius = tRadiusPx + 5.dp.toPx(),
@@ -146,12 +271,12 @@ fun InkSlider(
 
             // Outer border & thumb core
             drawCircle(
-                color = thumbBorderColor,
+                color = resolvedThumbBorderColor,
                 radius = tRadiusPx,
                 center = Offset(thumbX, centerY)
             )
             drawCircle(
-                color = thumbColor,
+                color = resolvedThumbColor,
                 radius = (tRadiusPx - 1.5.dp.toPx()).coerceAtLeast(2f),
                 center = Offset(thumbX, centerY)
             )

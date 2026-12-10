@@ -32,6 +32,10 @@ internal class SliderDraftCommitter<T>(initialValue: T) {
         draft = next
     }
 
+    fun onDragCancel() {
+        draft = null
+    }
+
     fun onDragEnd(commit: (T) -> Unit) {
         val pending = draft ?: return
         if (pending != externalValue) {

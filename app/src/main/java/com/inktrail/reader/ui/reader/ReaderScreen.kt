@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,17 +69,23 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -89,6 +97,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -152,17 +161,27 @@ import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
 import com.inktrail.reader.ui.reader.components.EditAnnotationDialog
 import com.inktrail.reader.ui.reader.components.HighlightColorChoices
 import com.inktrail.reader.ui.reader.components.TypographySettingsSheet
+import com.inktrail.reader.ui.theme.LocalInkDesignTokens
+import com.inktrail.reader.ui.theme.LocalSystemBarCoordinator
 import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
+import com.inktrail.reader.ui.theme.SystemBarSpec
+import com.inktrail.reader.ui.theme.applySystemBarSpec
+import com.inktrail.reader.ui.theme.rememberInkIndication
 import com.inktrail.reader.ui.theme.toComposeFontFamily
+import com.inktrail.reader.ui.theme.toInkDesignTokens
+import com.inktrail.reader.ui.theme.toMaterialColorScheme
 import com.inktrail.reader.ui.theme.toPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.roundToInt
 
 @Composable
 fun ReaderRoute(
+    ownerId: String = "reader-route",
+    isForegroundOwner: Boolean = true,
     onBack: () -> Unit,
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
@@ -199,6 +218,8 @@ fun ReaderRoute(
 
     ReaderScreen(
         uiState = uiState,
+        ownerId = ownerId,
+        isForegroundOwner = isForegroundOwner,
         onBack = {
             viewModel.persistProgressImmediate()
             onBack()
@@ -273,6 +294,8 @@ fun ReaderRoute(
 @Composable
 fun ReaderScreen(
     uiState: ReaderUiState,
+    ownerId: String = rememberSaveable { UUID.randomUUID().toString() },
+    isForegroundOwner: Boolean = true,
     onBack: () -> Unit,
     onRemoveMissingBook: () -> Unit,
     onUpdatePaginationEnv: (PaginationSpec, ComposeTextMeasureCallback) -> Unit,
@@ -339,38 +362,9 @@ fun ReaderScreen(
     val view = LocalView.current
     val context = LocalContext.current
 
-    // Sync immersive status bars and light/dark status bar icons only when visibility or theme polarity changes
     val showSystemBars = uiState.isMenuVisible || uiState.activePanel != ReaderPanel.NONE
-    val isDarkTheme = palette.theme.isDark
-    if (!view.isInEditMode) {
-        LaunchedEffect(view, showSystemBars, isDarkTheme) {
-            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.isAppearanceLightStatusBars = !isDarkTheme
-            if (showSystemBars) {
-                controller.show(WindowInsetsCompat.Type.statusBars())
-            } else {
-                controller.hide(WindowInsetsCompat.Type.statusBars())
-            }
-        }
-    }
-
-    // Apply window brightness & restore when leaving reader
-    DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
-        onDispose {
-            if (window != null) {
-                val lp = window.attributes
-                lp.screenBrightness = originalBrightness
-                window.attributes = lp
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.show(WindowInsetsCompat.Type.statusBars())
-            }
-        }
-    }
+    val isDarkTheme = palette.theme.isDark && !palette.isEink
+    val coordinator = LocalSystemBarCoordinator.current
 
     // Local brightness preview during edge-drag or settings-slider drag so DataStore is only written on drag end.
     var previewBrightness by remember { mutableStateOf<Float?>(null) }
@@ -378,16 +372,55 @@ fun ReaderScreen(
         previewBrightness = null
     }
     val effectiveBrightness = previewBrightness ?: prefs.readerBrightness
+    val targetScreenBrightness = if (effectiveBrightness < 0f) {
+        -1f
+    } else {
+        effectiveBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+    }
 
-    LaunchedEffect(effectiveBrightness) {
-        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-        val lp = window.attributes
-        lp.screenBrightness = if (effectiveBrightness < 0f) {
-            -1f
+    val desiredSystemBarSpec = SystemBarSpec(
+        lightStatusBars = !isDarkTheme,
+        lightNavigationBars = !isDarkTheme,
+        statusBarVisible = showSystemBars,
+        navBarContrastEnforced = false,
+        legacyStatusBarColor = android.graphics.Color.TRANSPARENT,
+        legacyNavBarColor = android.graphics.Color.TRANSPARENT,
+        immersiveBehavior = true,
+        screenBrightness = targetScreenBrightness
+    )
+
+    if (!view.isInEditMode) {
+        if (coordinator != null) {
+            if (isForegroundOwner) {
+                SideEffect {
+                    coordinator.updateReaderSpec(ownerId = ownerId, spec = desiredSystemBarSpec)
+                }
+            }
+            DisposableEffect(coordinator, ownerId) {
+                onDispose {
+                    coordinator.clearReaderSpec(ownerId = ownerId)
+                }
+            }
         } else {
-            effectiveBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+            // Standalone fallback only when ReaderScreen is hosted outside InkTrailTheme
+            SideEffect {
+                val window = (view.context as? Activity)?.window ?: return@SideEffect
+                applySystemBarSpec(window = window, view = view, spec = desiredSystemBarSpec, previous = null)
+            }
+            DisposableEffect(view) {
+                val window = (view.context as? Activity)?.window
+                val originalBrightness = window?.attributes?.screenBrightness ?: -1f
+                onDispose {
+                    if (window != null) {
+                        val lp = window.attributes
+                        lp.screenBrightness = originalBrightness
+                        window.attributes = lp
+                        val controller = WindowCompat.getInsetsController(window, view)
+                        controller.show(WindowInsetsCompat.Type.statusBars())
+                    }
+                }
+            }
         }
-        window.attributes = lp
     }
 
     // Edge brightness gesture indicator state
@@ -461,11 +494,27 @@ fun ReaderScreen(
     }
     val blankLineHeightDp = with(density) { blankLineHeightPx.toDp() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(resolvedBackground)
+    val readerColorScheme = remember(palette) { palette.toMaterialColorScheme() }
+    val readerDesignTokens = remember(palette) { palette.toInkDesignTokens() }
+
+    MaterialTheme(
+        colorScheme = readerColorScheme,
+        typography = MaterialTheme.typography
     ) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        val resolvedRippleConfig = if (palette.isEink) null else LocalRippleConfiguration.current
+        @OptIn(ExperimentalMaterial3Api::class)
+        CompositionLocalProvider(
+            LocalInkDesignTokens provides readerDesignTokens,
+            LocalContentColor provides palette.primaryText,
+            LocalIndication provides rememberInkIndication(isEink = palette.isEink),
+            LocalRippleConfiguration provides resolvedRippleConfig
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(resolvedBackground)
+            ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -846,13 +895,28 @@ fun ReaderScreen(
             )
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 28.dp)
-        )
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 28.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = palette.surface,
+                        contentColor = palette.primaryText,
+                        actionColor = palette.accent,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = if (palette.isEink) {
+                            Modifier.border(1.dp, palette.divider, RoundedCornerShape(14.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1706,11 +1770,12 @@ private fun ReaderPageCanvas(
                     Surface(
                         color = palette.surface,
                         shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 4.dp,
+                        tonalElevation = 0.dp,
+                        shadowElevation = if (palette.isEink) 0.dp else 4.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 8.dp)
+                            .border(1.dp, palette.divider, RoundedCornerShape(20.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1791,8 +1856,8 @@ private fun FloatingSelectionToolbar(
     Surface(
         color = palette.surface,
         shape = RoundedCornerShape(18.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = if (palette.isEink) 0.dp else 8.dp,
         modifier = modifier
             .border(1.dp, palette.divider, RoundedCornerShape(18.dp))
     ) {
@@ -1863,7 +1928,7 @@ private fun FloatingSelectionToolbar(
                     SelectionActionIconText(
                         icon = Icons.Outlined.DeleteOutline,
                         label = "擦除",
-                        color = MaterialTheme.colorScheme.error,
+                        color = palette.error,
                         onClick = onErase
                     )
                 }
@@ -2333,10 +2398,19 @@ private fun ReaderOverlayBars(
                                             onScrubToChapter(target)
                                         }
                                     },
+                                    onValueChangeCancelled = {
+                                        scrubbingChapterIndex = null
+                                    },
                                     valueRange = 0f..(totalChapters - 1).toFloat(),
                                     activeTrackColor = palette.accent,
                                     inactiveTrackColor = palette.inactiveTrack,
                                     thumbBorderColor = palette.surface,
+                                    contentDescription = "章节进度",
+                                    stateDescription = chapterProgressLabel,
+                                    disabledActiveTrackColor = palette.disabledContent,
+                                    disabledInactiveTrackColor = palette.disabledContainer,
+                                    disabledThumbColor = palette.disabledContent,
+                                    disabledThumbBorderColor = palette.surface,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 4.dp)
@@ -2536,7 +2610,7 @@ private fun ReaderErrorView(
         Icon(
             imageVector = Icons.Outlined.ErrorOutline,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
+            tint = palette.error,
             modifier = Modifier.size(44.dp)
         )
         Spacer(modifier = Modifier.height(14.dp))
@@ -2551,7 +2625,9 @@ private fun ReaderErrorView(
                 label = "返回书架",
                 tier = InkButtonTier.PRIMARY,
                 primaryColor = palette.accent,
-                onPrimaryColor = if (palette.theme.isDark) Color(0xFF0A1D33) else Color.White,
+                onPrimaryColor = palette.onAccent,
+                disabledContainerColor = palette.disabledContainer,
+                disabledContentColor = palette.disabledContent,
                 onClick = onBack
             )
             if (isFileMissing) {
@@ -2561,6 +2637,8 @@ private fun ReaderErrorView(
                     secondaryContainerColor = palette.surface,
                     secondaryContentColor = palette.primaryText,
                     borderColor = palette.divider,
+                    disabledContainerColor = palette.disabledContainer,
+                    disabledContentColor = palette.disabledContent,
                     onClick = onRemoveMissingBook
                 )
             }

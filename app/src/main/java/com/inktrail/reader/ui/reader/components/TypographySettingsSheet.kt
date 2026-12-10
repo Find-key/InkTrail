@@ -46,8 +46,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +60,11 @@ import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.ui.components.InkBoxedGroup
+import com.inktrail.reader.ui.components.InkFilterPill
+import com.inktrail.reader.ui.components.InkGhostIconButton
 import com.inktrail.reader.ui.components.InkGroupDivider
+import com.inktrail.reader.ui.components.InkOverlayScrim
+import com.inktrail.reader.ui.components.InkOverlaySurface
 import com.inktrail.reader.ui.components.InkSlider
 import com.inktrail.reader.ui.components.InkSwitchRow
 import com.inktrail.reader.ui.reader.SliderDraftCommitter
@@ -106,15 +112,16 @@ fun TypographySettingsSheet(
 
     val sheetBody: @Composable () -> Unit = {
         val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        Surface(
-            color = palette.surface,
+        InkOverlaySurface(
             shape = sheetShape,
-            tonalElevation = 0.dp,
-            shadowElevation = if (palette.isEink) 0.dp else 10.dp,
+            containerColor = palette.surface,
+            contentColor = palette.primaryText,
+            borderColor = palette.divider,
+            borderWidth = 1.dp,
+            shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 460.dp)
-                .border(1.dp, palette.divider, sheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -130,7 +137,7 @@ fun TypographySettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -140,55 +147,25 @@ fun TypographySettingsSheet(
                     ) {
                         SettingsTab.entries.forEach { tab ->
                             val selected = tab == activeTab
-                            val tabBg = when {
-                                selected && palette.isEink -> Color.Black
-                                selected -> palette.accent.copy(alpha = 0.14f)
-                                else -> Color.Transparent
-                            }
-                            val tabFg = when {
-                                selected && palette.isEink -> Color.White
-                                selected -> palette.accent
-                                else -> palette.secondaryText
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(tabBg)
-                                    .then(
-                                        if (palette.isEink && selected) {
-                                            Modifier.border(1.dp, palette.divider, RoundedCornerShape(18.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clickable { activeTab = tab }
-                                    .padding(horizontal = 13.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
-                                    color = tabFg
-                                )
-                            }
+                            InkFilterPill(
+                                label = tab.label,
+                                selected = selected,
+                                selectedContainerColor = palette.accent.copy(alpha = 0.14f),
+                                selectedContentColor = palette.accent,
+                                unselectedContainerColor = Color.Transparent,
+                                unselectedContentColor = palette.secondaryText,
+                                borderColor = Color.Transparent,
+                                onClick = { activeTab = tab }
+                            )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "关闭设置",
-                            tint = palette.secondaryText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    InkGhostIconButton(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "关闭设置",
+                        tint = palette.secondaryText,
+                        onClick = onDismiss
+                    )
                 }
 
                 HorizontalDivider(color = palette.divider)
@@ -203,16 +180,11 @@ fun TypographySettingsSheet(
                     when (activeTab) {
                         SettingsTab.STYLE -> {
                             ThemeSelectorSection(
-                                activeTheme = preferences.resolvedReaderTheme,
+                                activeTheme = preferences.preferredPaperTheme,
                                 einkMode = preferences.einkMode,
                                 palette = palette,
                                 onSelectTheme = { chosen ->
-                                    if (chosen == ReaderTheme.E_INK) {
-                                        onUpdateEinkMode(true)
-                                    } else {
-                                        if (preferences.einkMode) {
-                                            onUpdateEinkMode(false)
-                                        }
+                                    if (!preferences.einkMode) {
                                         onUpdateTheme(chosen)
                                     }
                                 }
@@ -333,34 +305,26 @@ fun TypographySettingsSheet(
                                 borderColor = palette.divider,
                                 titleColor = palette.secondaryText
                             ) {
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "正文两端对齐",
                                     checked = preferences.justifiedAlignment,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateJustifiedAlignment
                                 )
                                 InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "纸张微颗粒质感",
                                     subtitle = if (palette.isEink) "水墨屏模式下自动关闭" else null,
+                                    enabled = !palette.isEink,
                                     checked = preferences.showPaperTexture && !palette.isEink,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateShowPaperTexture
                                 )
                                 InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "底部极细阅读进度线",
                                     checked = preferences.showBottomProgressLine,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateShowBottomProgressLine
                                 )
                             }
@@ -373,52 +337,41 @@ fun TypographySettingsSheet(
                                 borderColor = palette.divider,
                                 titleColor = palette.secondaryText
                             ) {
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "E-Ink 墨水屏全局模式",
                                     subtitle = "纯白高对比、1px 边框、零阴影与无动画切页",
                                     icon = Icons.Outlined.Contrast,
                                     checked = preferences.einkMode,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateEinkMode
                                 )
                                 InkGroupDivider(color = palette.divider, insetStart = 50.dp)
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "Material You 动态取色",
-                                    subtitle = if (supportsDynamicColor) "作用于书架与系统界面外观" else "需要 Android 12+ 系统支持",
+                                    subtitle = when {
+                                        preferences.einkMode -> "墨水屏模式下暂不启用动态取色"
+                                        !supportsDynamicColor -> "需要 Android 12+ 系统支持"
+                                        else -> "作用于书架与系统界面外观"
+                                    },
                                     icon = Icons.Outlined.ColorLens,
+                                    enabled = supportsDynamicColor && !preferences.einkMode,
                                     checked = preferences.useDynamicColor && !preferences.einkMode && supportsDynamicColor,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
-                                    onCheckedChange = { next ->
-                                        if (supportsDynamicColor && !preferences.einkMode) {
-                                            onUpdateUseDynamicColor(next)
-                                        }
-                                    }
+                                    palette = palette,
+                                    onCheckedChange = onUpdateUseDynamicColor
                                 )
                                 InkGroupDivider(color = palette.divider, insetStart = 50.dp)
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "焦点行高亮（防走神模式）",
                                     subtitle = "突出当前阅读行并柔化上下文，支持垂直拖动跟读",
                                     checked = preferences.focusLineMode,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateFocusLineMode
                                 )
                                 InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "实体音量键翻页",
                                     checked = preferences.volumeKeyPageTurn,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateVolumeKeyPageTurn
                                 )
                             }
@@ -429,55 +382,40 @@ fun TypographySettingsSheet(
                                 borderColor = palette.divider,
                                 titleColor = palette.secondaryText
                             ) {
-                                InkSwitchRow(
+                                ReaderSwitchRow(
                                     title = "启用智能排版清洗",
                                     subtitle = "关闭后按原始 TXT 格式原样展示",
                                     checked = preferences.cleanerEnabled,
-                                    titleColor = palette.primaryText,
-                                    subtitleColor = palette.secondaryText,
-                                    accentColor = palette.accent,
-                                    surfaceColor = palette.surface,
+                                    palette = palette,
                                     onCheckedChange = onUpdateCleanerEnabled
                                 )
                                 if (preferences.cleanerEnabled) {
                                     InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                    InkSwitchRow(
+                                    ReaderSwitchRow(
                                         title = "合并多余空行",
                                         checked = preferences.mergeBlankLines,
-                                        titleColor = palette.primaryText,
-                                        subtitleColor = palette.secondaryText,
-                                        accentColor = palette.accent,
-                                        surfaceColor = palette.surface,
+                                        palette = palette,
                                         onCheckedChange = onUpdateMergeBlankLines
                                     )
                                     InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                    InkSwitchRow(
+                                    ReaderSwitchRow(
                                         title = "修复异常硬换行",
                                         checked = preferences.fixHardLineBreaks,
-                                        titleColor = palette.primaryText,
-                                        subtitleColor = palette.secondaryText,
-                                        accentColor = palette.accent,
-                                        surfaceColor = palette.surface,
+                                        palette = palette,
                                         onCheckedChange = onUpdateFixHardLineBreaks
                                     )
                                     InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                    InkSwitchRow(
+                                    ReaderSwitchRow(
                                         title = "中西文与数字混排加空隙",
                                         checked = preferences.addCjkSpacing,
-                                        titleColor = palette.primaryText,
-                                        subtitleColor = palette.secondaryText,
-                                        accentColor = palette.accent,
-                                        surfaceColor = palette.surface,
+                                        palette = palette,
                                         onCheckedChange = onUpdateAddCjkSpacing
                                     )
                                     InkGroupDivider(color = palette.divider, insetStart = 16.dp)
-                                    InkSwitchRow(
+                                    ReaderSwitchRow(
                                         title = "正文段首规范缩进",
                                         checked = preferences.normalizeParagraphIndent,
-                                        titleColor = palette.primaryText,
-                                        subtitleColor = palette.secondaryText,
-                                        accentColor = palette.accent,
-                                        surfaceColor = palette.surface,
+                                        palette = palette,
                                         onCheckedChange = onUpdateNormalizeParagraphIndent
                                     )
                                 }
@@ -492,14 +430,13 @@ fun TypographySettingsSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         if (palette.isEink) {
             if (visible) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss
-                        )
+                InkOverlayScrim(
+                    color = palette.scrim,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
                 )
                 Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                     sheetBody()
@@ -511,15 +448,13 @@ fun TypographySettingsSheet(
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.16f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss
-                        )
+                InkOverlayScrim(
+                    color = palette.scrim,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
                 )
             }
 
@@ -544,7 +479,11 @@ private fun ThemeSelectorSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = if (einkMode) "阅读纸色（墨水屏全局模式已启用）" else "阅读纸色",
+            text = if (einkMode) {
+                "阅读纸色（墨水屏全局模式已启用，关闭后恢复「${activeTheme.displayName}」）"
+            } else {
+                "阅读纸色"
+            },
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = palette.secondaryText,
@@ -556,15 +495,17 @@ private fun ThemeSelectorSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ReaderTheme.entries.forEach { theme ->
+            ReaderTheme.paperThemes.forEach { theme ->
                 val selected = theme == activeTheme
                 val bg = Color(theme.backgroundHex)
                 val fg = Color(theme.primaryTextHex)
-                val borderColor = if (selected) palette.accent else palette.divider
+                val checkTint = if (einkMode) Color(theme.accentHex) else palette.accent
+                val borderColor = if (selected) checkTint else palette.divider
 
                 Column(
                     modifier = Modifier
                         .width(66.dp)
+                        .alpha(if (einkMode) 0.55f else 1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(bg)
                         .border(
@@ -572,7 +513,7 @@ private fun ThemeSelectorSection(
                             color = borderColor,
                             shape = RoundedCornerShape(12.dp)
                         )
-                        .clickable { onSelectTheme(theme) }
+                        .clickable(enabled = !einkMode) { onSelectTheme(theme) }
                         .padding(vertical = 9.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -587,7 +528,7 @@ private fun ThemeSelectorSection(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
-                                tint = palette.accent,
+                                tint = checkTint,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -781,11 +722,21 @@ private fun FontSizeRow(
                     committer.onDragEnd(onUpdateFontSize)
                     draftTick++
                 },
+                onValueChangeCancelled = {
+                    committer.onDragCancel()
+                    draftTick++
+                },
                 valueRange = ReaderPreferences.MIN_FONT_SIZE_SP..ReaderPreferences.MAX_FONT_SIZE_SP,
                 steps = (ReaderPreferences.MAX_FONT_SIZE_SP - ReaderPreferences.MIN_FONT_SIZE_SP).toInt() - 1,
                 activeTrackColor = palette.accent,
                 inactiveTrackColor = palette.inactiveTrack,
                 thumbBorderColor = palette.surface,
+                contentDescription = "正文字号",
+                stateDescription = "${displayFontSize.roundToInt()} sp",
+                disabledActiveTrackColor = palette.disabledContent,
+                disabledInactiveTrackColor = palette.disabledContainer,
+                disabledThumbColor = palette.disabledContent,
+                disabledThumbBorderColor = palette.surface,
                 modifier = Modifier.weight(1f)
             )
             StepCapsuleButton(
@@ -892,10 +843,21 @@ private fun BrightnessControlRow(
                 }
                 draftTick++
             },
+            onValueChangeCancelled = {
+                committer.onDragCancel()
+                onPreviewBrightness(null)
+                draftTick++
+            },
             valueRange = ReaderPreferences.MIN_BRIGHTNESS..ReaderPreferences.MAX_BRIGHTNESS,
             activeTrackColor = if (followSystem) palette.secondaryText.copy(alpha = 0.5f) else palette.accent,
             inactiveTrackColor = palette.inactiveTrack,
-            thumbBorderColor = palette.surface
+            thumbBorderColor = palette.surface,
+            contentDescription = "屏幕亮度",
+            stateDescription = if (followSystem) "跟随系统" else "${(sliderVal * 100).roundToInt()}%",
+            disabledActiveTrackColor = palette.disabledContent,
+            disabledInactiveTrackColor = palette.disabledContainer,
+            disabledThumbColor = palette.disabledContent,
+            disabledThumbBorderColor = palette.surface
         )
     }
 }
@@ -987,11 +949,21 @@ private fun LabeledInkSliderRow(
                     committer.onDragEnd(onCommitValue)
                     draftTick++
                 },
+                onValueChangeCancelled = {
+                    committer.onDragCancel()
+                    draftTick++
+                },
                 valueRange = valueRange,
                 steps = steps,
                 activeTrackColor = palette.accent,
                 inactiveTrackColor = palette.inactiveTrack,
                 thumbBorderColor = palette.surface,
+                contentDescription = label,
+                stateDescription = formatValue(displayValue),
+                disabledActiveTrackColor = palette.disabledContent,
+                disabledInactiveTrackColor = palette.disabledContainer,
+                disabledThumbColor = palette.disabledContent,
+                disabledThumbBorderColor = palette.surface,
                 modifier = Modifier.weight(1f)
             )
             if (onIncrement != null) {
@@ -1005,4 +977,33 @@ private fun LabeledInkSliderRow(
             }
         }
     }
+}
+
+@Composable
+private fun ReaderSwitchRow(
+    title: String,
+    checked: Boolean,
+    palette: ReaderPalette,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    InkSwitchRow(
+        title = title,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        subtitle = subtitle,
+        icon = icon,
+        enabled = enabled,
+        titleColor = palette.primaryText,
+        subtitleColor = palette.secondaryText,
+        accentColor = palette.accent,
+        onAccentColor = palette.onAccent,
+        surfaceColor = palette.surface,
+        borderColor = palette.divider,
+        disabledContainerColor = palette.disabledContainer,
+        disabledContentColor = palette.disabledContent,
+        disabledSubtitleColor = palette.disabledContent
+    )
 }

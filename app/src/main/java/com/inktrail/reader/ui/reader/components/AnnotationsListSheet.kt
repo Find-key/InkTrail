@@ -1,6 +1,8 @@
 package com.inktrail.reader.ui.reader.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -30,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Shield
@@ -55,6 +56,10 @@ import androidx.compose.ui.unit.dp
 import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.ui.components.InkBoxedGroup
+import com.inktrail.reader.ui.components.InkFilterPill
+import com.inktrail.reader.ui.components.InkOverlayHeader
+import com.inktrail.reader.ui.components.InkOverlayScrim
+import com.inktrail.reader.ui.components.InkOverlaySurface
 import com.inktrail.reader.ui.components.InkSwitchRow
 import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
@@ -90,37 +95,36 @@ fun AnnotationsListSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss
-                    )
+            InkOverlayScrim(
+                color = palette.scrim,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
             )
         }
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = if (palette.isEink) EnterTransition.None else fadeIn() + slideInVertically { it },
+            exit = if (palette.isEink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-            Surface(
-                color = palette.surface,
+            InkOverlaySurface(
                 shape = shape,
-                tonalElevation = 0.dp,
-                shadowElevation = if (palette.isEink) 0.dp else 10.dp,
+                containerColor = palette.surface,
+                contentColor = palette.primaryText,
+                borderColor = palette.divider,
+                borderWidth = 1.dp,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.86f)
-                    .border(1.dp, palette.divider, shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -133,28 +137,13 @@ fun AnnotationsListSheet(
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "书签与批注",
-                            fontFamily = LxgwWenKaiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.primaryText
-                        )
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭列表",
-                                tint = palette.primaryText
-                            )
-                        }
-                    }
+                    InkOverlayHeader(
+                        title = "书签与批注",
+                        titleColor = palette.primaryText,
+                        closeContentDescription = "关闭列表",
+                        contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        onClose = onDismiss
+                    )
 
                     Row(
                         modifier = Modifier
@@ -164,36 +153,16 @@ fun AnnotationsListSheet(
                     ) {
                         AnnotationTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
-                            val tabBg = when {
-                                selected && palette.isEink -> Color.Black
-                                selected -> palette.accent.copy(alpha = 0.14f)
-                                else -> palette.background
-                            }
-                            val tabFg = when {
-                                selected && palette.isEink -> Color.White
-                                selected -> palette.accent
-                                else -> palette.secondaryText
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(tabBg)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (selected) palette.accent else palette.divider,
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable { selectedTab = tab }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = tabFg
-                                )
-                            }
+                            InkFilterPill(
+                                label = tab.label,
+                                selected = selected,
+                                selectedContainerColor = palette.accent.copy(alpha = 0.14f),
+                                selectedContentColor = palette.accent,
+                                unselectedContainerColor = palette.background,
+                                unselectedContentColor = palette.secondaryText,
+                                borderColor = if (selected) palette.accent else palette.divider,
+                                onClick = { selectedTab = tab }
+                            )
                         }
                     }
 
@@ -215,7 +184,12 @@ fun AnnotationsListSheet(
                             titleColor = palette.primaryText,
                             subtitleColor = palette.secondaryText,
                             accentColor = palette.accent,
+                            onAccentColor = palette.onAccent,
                             surfaceColor = palette.surface,
+                            borderColor = palette.divider,
+                            disabledContainerColor = palette.disabledContainer,
+                            disabledContentColor = palette.disabledContent,
+                            disabledSubtitleColor = palette.disabledContent,
                             onCheckedChange = onToggleSpoilerFree
                         )
                     }

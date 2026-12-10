@@ -3,6 +3,7 @@ package com.inktrail.reader.ui.bookshelf
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.ReaderPreferences
+import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
 import com.inktrail.reader.domain.usecase.ImportBookUseCase
@@ -76,7 +77,7 @@ class BookshelfViewModelTest {
         assertFalse(vm.uiState.value.isLoading)
         assertEquals(1, vm.uiState.value.books.size)
         assertFalse(vm.uiState.value.einkMode)
-        assertTrue(vm.uiState.value.useDynamicColor)
+        assertFalse(vm.uiState.value.useDynamicColor)
 
         vm.updateFilter(BookshelfFilter.READING)
         assertEquals(1, vm.uiState.value.displayedBooks.size)
@@ -125,5 +126,22 @@ class BookshelfViewModelTest {
         vm.confirmDeleteBook()
         assertNull(vm.uiState.value.pendingDeleteBook)
         coVerify(exactly = 1) { repo.deleteBook("id-1") }
+    }
+
+    @Test
+    fun `updateTheme rejects E_INK at ViewModel boundary while persisting legal paper themes`() = runTest {
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBooks() } returns flowOf(emptyList())
+        val importUseCase = mockk<ImportBookUseCase>()
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns MutableStateFlow(ReaderPreferences(einkMode = false))
+
+        val vm = BookshelfViewModel(repo, importUseCase, prefsRepo)
+
+        vm.updateTheme(ReaderTheme.E_INK)
+        coVerify(exactly = 0) { prefsRepo.updateTheme(ReaderTheme.E_INK) }
+
+        vm.updateTheme(ReaderTheme.PARCHMENT)
+        coVerify(exactly = 1) { prefsRepo.updateTheme(ReaderTheme.PARCHMENT) }
     }
 }

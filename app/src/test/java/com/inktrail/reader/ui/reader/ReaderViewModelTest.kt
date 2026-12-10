@@ -23,6 +23,7 @@ import com.inktrail.reader.engine.paginator.Paginator
 import com.inktrail.reader.engine.search.BookSearchEngine
 import com.inktrail.reader.engine.search.SearchHit
 import com.inktrail.reader.engine.search.SearchHitCoordSpace
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -426,10 +427,77 @@ class ReaderViewModelTest {
         viewModel.updateUseDynamicColor(true)
         coVerify(exactly = 1) { prefsRepo.updateUseDynamicColor(true) }
 
+        clearMocks(prefsRepo, answers = false, recordedCalls = true, childMocks = false)
         prefsFlow.value = prefsFlow.value.copy(einkMode = true, theme = ReaderTheme.PARCHMENT)
         viewModel.cycleQuickTheme()
-        coVerify(exactly = 1) { prefsRepo.updateEinkMode(false) }
-        coVerify(exactly = 1) { prefsRepo.updateTheme(ReaderTheme.PAPER_WHITE) }
+        coVerify(exactly = 0) { prefsRepo.updateEinkMode(any()) }
+        coVerify(exactly = 0) { prefsRepo.updateTheme(any()) }
+        assertEquals(ReaderTheme.E_INK, viewModel.uiState.value.preferences.resolvedReaderTheme)
+        assertEquals(ReaderTheme.PARCHMENT, viewModel.uiState.value.preferences.preferredPaperTheme)
+        assertNotNull(viewModel.uiState.value.statusMessage)
+    }
+
+    @Test
+    fun `cycleQuickTheme cycles non-eink paper themes only and never modifies einkMode`() = runTest {
+        val ch0 = Chapter(1L, "b-cycle", 0, "第一章", 0L, 100L)
+        val book = Book("b-cycle", "换肤测试", "/tmp/b-cycle.txt", 100L, "UTF-8", 1, 0, 0, 0L, 0L)
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBook("b-cycle") } returns flowOf(book)
+        every { repo.observeChapters("b-cycle") } returns flowOf(listOf(ch0))
+        coEvery { repo.readChapterRawText(book, ch0) } returns "第一章正文。"
+
+        val prefsFlow = MutableStateFlow(ReaderPreferences(theme = ReaderTheme.PAPER_WHITE, einkMode = false))
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns prefsFlow
+        coEvery { prefsRepo.updateTheme(any()) } coAnswers {
+            val next = firstArg<ReaderTheme>()
+            if (next != ReaderTheme.E_INK) {
+                prefsFlow.value = prefsFlow.value.copy(theme = next)
+            }
+        }
+
+        val viewModel = createViewModel("b-cycle", repo, prefsRepo)
+        val visited = mutableListOf<ReaderTheme>()
+        repeat(ReaderTheme.paperThemes.size) {
+            viewModel.cycleQuickTheme()
+            visited.add(viewModel.uiState.value.preferences.theme)
+        }
+
+        assertEquals(
+            listOf(
+                ReaderTheme.PARCHMENT,
+                ReaderTheme.EYE_CARE_GREEN,
+                ReaderTheme.DEEP_NIGHT,
+                ReaderTheme.OLED_BLACK,
+                ReaderTheme.PAPER_WHITE
+            ),
+            visited
+        )
+        assertFalse(visited.contains(ReaderTheme.E_INK))
+        coVerify(exactly = 0) { prefsRepo.updateEinkMode(any()) }
+    }
+
+    @Test
+    fun `updateTheme ignores E_INK and does not disable global einkMode`() = runTest {
+        val ch0 = Chapter(1L, "b-theme", 0, "第一章", 0L, 100L)
+        val book = Book("b-theme", "边界测试", "/tmp/b-theme.txt", 100L, "UTF-8", 1, 0, 0, 0L, 0L)
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBook("b-theme") } returns flowOf(book)
+        every { repo.observeChapters("b-theme") } returns flowOf(listOf(ch0))
+        coEvery { repo.readChapterRawText(book, ch0) } returns "第一章正文。"
+
+        val prefsFlow = MutableStateFlow(ReaderPreferences(theme = ReaderTheme.DEEP_NIGHT, einkMode = true))
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns prefsFlow
+
+        val viewModel = createViewModel("b-theme", repo, prefsRepo)
+
+        viewModel.updateTheme(ReaderTheme.E_INK)
+        coVerify(exactly = 0) { prefsRepo.updateTheme(ReaderTheme.E_INK) }
+
+        viewModel.updateTheme(ReaderTheme.EYE_CARE_GREEN)
+        coVerify(exactly = 1) { prefsRepo.updateTheme(ReaderTheme.EYE_CARE_GREEN) }
+        coVerify(exactly = 0) { prefsRepo.updateEinkMode(any()) }
     }
 
     @Test

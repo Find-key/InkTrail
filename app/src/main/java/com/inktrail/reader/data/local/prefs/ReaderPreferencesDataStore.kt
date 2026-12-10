@@ -76,7 +76,7 @@ class ReaderPreferencesDataStore @Inject constructor(
                 normalizeParagraphIndent = prefs[Keys.NORMALIZE_PARAGRAPH_INDENT] ?: false,
                 focusLineMode = prefs[Keys.FOCUS_LINE_MODE] ?: false,
                 spoilerFreeMode = prefs[Keys.SPOILER_FREE_MODE] ?: false,
-                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: ReaderPreferences.DEFAULT_USE_DYNAMIC_COLOR,
                 einkMode = prefs[Keys.EINK_MODE] ?: false
             )
         }
@@ -114,6 +114,7 @@ class ReaderPreferencesDataStore @Inject constructor(
     }
 
     override suspend fun updateTheme(theme: ReaderTheme) {
+        if (theme == ReaderTheme.E_INK) return
         dataStore.edit { it[Keys.THEME_NAME] = theme.name }
     }
 

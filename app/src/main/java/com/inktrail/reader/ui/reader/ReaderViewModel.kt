@@ -802,6 +802,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun updateTheme(theme: ReaderTheme) {
+        if (theme == ReaderTheme.E_INK) return
         viewModelScope.launch { preferencesRepository.updateTheme(theme) }
     }
 
@@ -846,14 +847,14 @@ class ReaderViewModel @Inject constructor(
     fun cycleQuickTheme() {
         val currentPrefs = _uiState.value.preferences
         if (currentPrefs.einkMode) {
-            viewModelScope.launch {
-                preferencesRepository.updateEinkMode(false)
-                preferencesRepository.updateTheme(ReaderTheme.PAPER_WHITE)
-            }
+            showStatusMessage("已开启全局墨水屏模式，关闭后可切换阅读纸色")
             return
         }
-        val entries = ReaderTheme.entries
-        val next = entries[(entries.indexOf(currentPrefs.theme) + 1) % entries.size]
+        val paperThemes = ReaderTheme.paperThemes
+        val currentIndex = paperThemes.indexOf(currentPrefs.preferredPaperTheme).let {
+            if (it >= 0) it else 0
+        }
+        val next = paperThemes[(currentIndex + 1) % paperThemes.size]
         updateTheme(next)
     }
 

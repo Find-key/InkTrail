@@ -33,7 +33,7 @@ data class BookshelfUiState(
     val filter: BookshelfFilter = BookshelfFilter.ALL,
     val selectedTab: HomeTab = HomeTab.BOOKSHELF,
     val preferences: ReaderPreferences = ReaderPreferences(),
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = ReaderPreferences.DEFAULT_USE_DYNAMIC_COLOR,
     val einkMode: Boolean = false,
     val heroChapterTitle: String? = null,
     val infoBook: Book? = null,

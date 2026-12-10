@@ -57,8 +57,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Texture
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -72,8 +70,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -96,6 +92,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inktrail.reader.domain.model.Book
@@ -104,13 +101,22 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.ui.components.InkActionRow
+import com.inktrail.reader.ui.components.InkAlertDialog
 import com.inktrail.reader.ui.components.InkBoxedGroup
 import com.inktrail.reader.ui.components.InkButtonTier
+import com.inktrail.reader.ui.components.InkDropdownMenu
 import com.inktrail.reader.ui.components.InkFilterPill
 import com.inktrail.reader.ui.components.InkGhostIconButton
 import com.inktrail.reader.ui.components.InkGroupDivider
+import com.inktrail.reader.ui.components.InkSearchField
+import com.inktrail.reader.ui.components.InkSheetDragHandle
+import com.inktrail.reader.ui.components.InkSnackbar
 import com.inktrail.reader.ui.components.InkSwitchRow
 import com.inktrail.reader.ui.components.InkTieredButton
+import com.inktrail.reader.ui.components.inkOverlayScrimColor
+import com.inktrail.reader.ui.theme.EinkOnPrimary
+import com.inktrail.reader.ui.theme.EinkPrimary
+import com.inktrail.reader.ui.theme.EinkTextSecondary
 import com.inktrail.reader.ui.theme.LocalInkDesignTokens
 import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import java.text.SimpleDateFormat
@@ -225,7 +231,11 @@ fun BookshelfScreen(
 
     Scaffold(
         containerColor = tokens.windowBg,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                InkSnackbar(snackbarData = data)
+            }
+        },
         topBar = {
             if (uiState.selectedTab == HomeTab.BOOKSHELF) {
                 ReadestReadYouTopBar(
@@ -299,6 +309,7 @@ fun BookshelfScreen(
                 when {
                     !uiState.isLoading && uiState.books.isEmpty() -> {
                         EmptyBookshelfView(
+                            isImporting = uiState.isImporting,
                             onImportClick = onImportClick,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -446,7 +457,7 @@ private fun ReadestReadYouTopBar(
                             contentDescription = "排序方式",
                             onClick = { sortMenuExpanded = true }
                         )
-                        DropdownMenu(
+                        InkDropdownMenu(
                             expanded = sortMenuExpanded,
                             onDismissRequest = { sortMenuExpanded = false }
                         ) {
@@ -486,42 +497,17 @@ private fun ReadestReadYouTopBar(
 
         // Readest-style embedded docked search bar + lightweight filter pills in library header
         if (bookCount > 0) {
-            OutlinedTextField(
+            InkSearchField(
                 value = uiState.searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = {
-                    Text(
-                        text = "搜索书库 (${uiState.sortOrder.label})…",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                placeholder = "搜索书库 (${uiState.sortOrder.label})…",
+                focusedContainerColor = tokens.cardBg,
+                unfocusedContainerColor = if (tokens.isEink) {
+                    tokens.cardBg
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                 },
-                singleLine = true,
-                shape = RoundedCornerShape(tokens.pillCornerRadius),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "清空",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = tokens.cardBg,
-                    unfocusedContainerColor = if (tokens.isEink) tokens.cardBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = if (tokens.isEink) tokens.borderColor else Color.Transparent
-                ),
+                unfocusedBorderColor = if (tokens.isEink) tokens.borderColor else Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 4.dp)
@@ -531,7 +517,7 @@ private fun ReadestReadYouTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BookshelfFilter.entries.forEach { filter ->
@@ -578,10 +564,10 @@ private fun ReadYouBottomNavigationBar(
     val tokens = LocalInkDesignTokens.current
     Column(modifier = Modifier.fillMaxWidth()) {
         if (tokens.isEink) {
-            HorizontalDivider(color = Color.Black, thickness = 1.dp)
+            HorizontalDivider(color = tokens.borderColor, thickness = tokens.borderWidth)
         }
         NavigationBar(
-            containerColor = if (tokens.isEink) Color.White else MaterialTheme.colorScheme.surface,
+            containerColor = if (tokens.isEink) tokens.cardBg else MaterialTheme.colorScheme.surface,
             tonalElevation = if (tokens.isEink) 0.dp else 2.dp
         ) {
             HomeTab.entries.forEach { tab ->
@@ -610,11 +596,11 @@ private fun ReadYouBottomNavigationBar(
                     },
                     colors = if (tokens.isEink) {
                         NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.White,
-                            selectedTextColor = Color.Black,
-                            indicatorColor = Color.Black,
-                            unselectedIconColor = Color(0xFF4A4A4A),
-                            unselectedTextColor = Color(0xFF4A4A4A)
+                            selectedIconColor = EinkOnPrimary,
+                            selectedTextColor = EinkPrimary,
+                            indicatorColor = EinkPrimary,
+                            unselectedIconColor = EinkTextSecondary,
+                            unselectedTextColor = EinkTextSecondary
                         )
                     } else {
                         NavigationBarItemDefaults.colors(
@@ -827,12 +813,9 @@ private fun HomeSettingsPage(
                     else -> "关闭时使用经典「现代纸墨风」配色"
                 },
                 icon = Icons.Outlined.ColorLens,
+                enabled = supportsDynamicColor && !preferences.einkMode,
                 checked = preferences.useDynamicColor && !preferences.einkMode && supportsDynamicColor,
-                onCheckedChange = { next ->
-                    if (supportsDynamicColor && !preferences.einkMode) {
-                        onUpdateUseDynamicColor(next)
-                    }
-                }
+                onCheckedChange = onUpdateUseDynamicColor
             )
             if (!preferences.einkMode) {
                 InkGroupDivider(insetStart = 16.dp)
@@ -853,8 +836,8 @@ private fun HomeSettingsPage(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        ReaderTheme.entries.filter { it != ReaderTheme.E_INK }.forEach { theme ->
-                            val selected = preferences.theme == theme
+                        ReaderTheme.paperThemes.forEach { theme ->
+                            val selected = preferences.preferredPaperTheme == theme
                             val chipShape = RoundedCornerShape(12.dp)
                             val borderColor = if (selected) {
                                 MaterialTheme.colorScheme.primary
@@ -1028,6 +1011,7 @@ private fun HomeSettingsPage(
 
 @Composable
 private fun EmptyBookshelfView(
+    isImporting: Boolean = false,
     onImportClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1075,6 +1059,7 @@ private fun EmptyBookshelfView(
             label = "导入本地 TXT",
             leadingIcon = Icons.Outlined.Add,
             tier = InkButtonTier.PRIMARY,
+            enabled = !isImporting,
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
             onClick = onImportClick
         )
@@ -1127,6 +1112,7 @@ private fun BookDetailBottomSheet(
 ) {
     val tokens = LocalInkDesignTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val activePaletteIndex = parseCoverPaletteIndex(book.coverPath)
     val hasCustomImage = isCustomImageCover(book.coverPath)
     val isDefaultCover = book.coverPath == null
@@ -1134,9 +1120,17 @@ private fun BookDetailBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = tokens.viewBg,
+        modifier = if (tokens.isEink) {
+            Modifier.border(tokens.borderWidth, tokens.borderColor, sheetShape)
+        } else {
+            Modifier
+        },
+        shape = sheetShape,
+        containerColor = if (tokens.isEink) tokens.cardBg else tokens.viewBg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        scrimColor = inkOverlayScrimColor(),
+        dragHandle = { InkSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1187,31 +1181,13 @@ private fun BookDetailBottomSheet(
                     onClick = onPickCustomCoverImage,
                     trailing = {
                         if (!isDefaultCover) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.cardAltBg)
-                                    .border(tokens.borderWidth, tokens.borderColor, RoundedCornerShape(14.dp))
-                                    .clickable { onSelectCoverPalette(null) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.RestartAlt,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "恢复默认",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
+                            InkTieredButton(
+                                label = "恢复默认",
+                                leadingIcon = Icons.Outlined.RestartAlt,
+                                tier = InkButtonTier.SECONDARY,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                onClick = { onSelectCoverPalette(null) }
+                            )
                         }
                     }
                 )
@@ -1366,7 +1342,7 @@ private fun CoverPaletteSwatch(
 }
 
 @Composable
-private fun ImportProgressDialog(progress: ImportProgress) {
+internal fun ImportProgressDialog(progress: ImportProgress) {
     val tokens = LocalInkDesignTokens.current
     val (stageTitle, stageFraction) = when (progress) {
         is ImportProgress.Copying -> {
@@ -1383,9 +1359,14 @@ private fun ImportProgressDialog(progress: ImportProgress) {
         is ImportProgress.Failed -> "导入失败" to 0f
     }
 
-    AlertDialog(
+    InkAlertDialog(
         onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
         containerColor = tokens.cardBg,
+        borderColor = tokens.borderColor,
         icon = {
             Icon(
                 imageVector = Icons.Outlined.Info,
@@ -1425,21 +1406,21 @@ private fun ImportProgressDialog(progress: ImportProgress) {
                     )
                 }
             }
-        },
-        confirmButton = {}
+        }
     )
 }
 
 @Composable
-private fun DeleteBookConfirmDialog(
+internal fun DeleteBookConfirmDialog(
     bookTitle: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val tokens = LocalInkDesignTokens.current
-    AlertDialog(
+    InkAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = tokens.cardBg,
+        borderColor = tokens.borderColor,
         title = {
             Text(
                 text = "移出书架",

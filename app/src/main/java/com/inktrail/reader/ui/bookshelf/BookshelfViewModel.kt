@@ -145,6 +145,7 @@ class BookshelfViewModel @Inject constructor(
     }
 
     fun updateTheme(theme: ReaderTheme) {
+        if (theme == ReaderTheme.E_INK) return
         viewModelScope.launch { preferencesRepository.updateTheme(theme) }
     }
 

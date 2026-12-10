@@ -88,4 +88,50 @@ class SliderDraftCommitterTest {
 
         assertEquals(listOf(0.5f), commits)
     }
+
+    @Test
+    fun `drag cancel discards draft restores externalValue and never commits`() {
+        val committer = SliderDraftCommitter(18f)
+        val commits = mutableListOf<Float>()
+
+        committer.onDragChange(26f)
+        assertEquals(26f, committer.displayValue)
+
+        committer.onDragCancel()
+
+        assertNull(committer.draft)
+        assertEquals(18f, committer.displayValue)
+        committer.onDragEnd { commits.add(it) }
+        assertEquals(emptyList<Float>(), commits)
+    }
+
+    @Test
+    fun `drag cancel after external update retains newer externalValue`() {
+        val committer = SliderDraftCommitter(18f)
+        val commits = mutableListOf<Float>()
+
+        committer.onDragChange(26f)
+        committer.onExternalUpdate(22f)
+        committer.onDragCancel()
+
+        assertNull(committer.draft)
+        assertEquals(22f, committer.externalValue)
+        assertEquals(22f, committer.displayValue)
+        assertEquals(emptyList<Float>(), commits)
+    }
+
+    @Test
+    fun `can preview and commit normally after drag cancel`() {
+        val committer = SliderDraftCommitter(-1f)
+        val commits = mutableListOf<Float>()
+
+        committer.onDragChange(0.7f)
+        committer.onDragCancel()
+        assertEquals(-1f, committer.displayValue)
+
+        committer.onDragChange(0.8f)
+        committer.onDragEnd { commits.add(it) }
+        assertEquals(listOf(0.8f), commits)
+        assertEquals(0.8f, committer.displayValue)
+    }
 }

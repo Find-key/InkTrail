@@ -1,6 +1,8 @@
 package com.inktrail.reader.ui.reader.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,19 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -58,6 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.inktrail.reader.engine.search.SearchHit
 import com.inktrail.reader.ui.components.InkBoxedGroup
+import com.inktrail.reader.ui.components.InkOverlayHeader
+import com.inktrail.reader.ui.components.InkOverlayScrim
+import com.inktrail.reader.ui.components.InkOverlaySurface
+import com.inktrail.reader.ui.components.InkSearchField
 import com.inktrail.reader.ui.components.InkSwitchRow
 import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
@@ -81,37 +81,36 @@ fun BookSearchSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss
-                    )
+            InkOverlayScrim(
+                color = palette.scrim,
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
             )
         }
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = if (palette.isEink) EnterTransition.None else fadeIn() + slideInVertically { it },
+            exit = if (palette.isEink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-            Surface(
-                color = palette.surface,
+            InkOverlaySurface(
                 shape = shape,
-                tonalElevation = 0.dp,
-                shadowElevation = if (palette.isEink) 0.dp else 10.dp,
+                containerColor = palette.surface,
+                contentColor = palette.primaryText,
+                borderColor = palette.divider,
+                borderWidth = 1.dp,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.88f)
-                    .border(1.dp, palette.divider, shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -123,29 +122,15 @@ fun BookSearchSheet(
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
+                        .imePadding()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "全书关键词检索",
-                            fontFamily = LxgwWenKaiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.primaryText
-                        )
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "关闭搜索",
-                                tint = palette.primaryText
-                            )
-                        }
-                    }
+                    InkOverlayHeader(
+                        title = "全书关键词检索",
+                        titleColor = palette.primaryText,
+                        closeContentDescription = "关闭搜索",
+                        contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        onClose = onDismiss
+                    )
 
                     Row(
                         modifier = Modifier
@@ -154,41 +139,17 @@ fun BookSearchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        InkSearchField(
                             value = query,
                             onValueChange = onQueryChange,
-                            placeholder = { Text("输入关键词、人物或线索…") },
-                            singleLine = true,
+                            placeholder = "输入关键词、人物或线索…",
                             shape = RoundedCornerShape(24.dp),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = palette.secondaryText
-                                )
-                            },
-                            trailingIcon = {
-                                if (query.isNotEmpty()) {
-                                    IconButton(onClick = { onQueryChange("") }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = "清空",
-                                            tint = palette.secondaryText
-                                        )
-                                    }
-                                }
-                            },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = palette.background,
-                                unfocusedContainerColor = palette.background,
-                                focusedTextColor = palette.primaryText,
-                                unfocusedTextColor = palette.primaryText,
-                                cursorColor = palette.accent,
-                                focusedBorderColor = palette.accent,
-                                unfocusedBorderColor = palette.divider,
-                                focusedPlaceholderColor = palette.secondaryText.copy(alpha = 0.7f),
-                                unfocusedPlaceholderColor = palette.secondaryText.copy(alpha = 0.7f)
-                            ),
+                            focusedContainerColor = palette.background,
+                            unfocusedContainerColor = palette.background,
+                            textColor = palette.primaryText,
+                            placeholderColor = palette.secondaryText.copy(alpha = if (palette.isEink) 1f else 0.7f),
+                            accentColor = palette.accent,
+                            unfocusedBorderColor = palette.divider,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { onExecuteSearch() }),
                             modifier = Modifier.weight(1f)
@@ -197,7 +158,12 @@ fun BookSearchSheet(
                             onClick = onExecuteSearch,
                             enabled = query.isNotBlank() && !isSearching,
                             shape = RoundedCornerShape(20.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                                disabledContainerColor = palette.disabledContainer,
+                                disabledContentColor = palette.disabledContent
+                            )
                         ) {
                             Text("搜索")
                         }
@@ -225,7 +191,12 @@ fun BookSearchSheet(
                             titleColor = palette.primaryText,
                             subtitleColor = palette.secondaryText,
                             accentColor = palette.accent,
+                            onAccentColor = palette.onAccent,
                             surfaceColor = palette.surface,
+                            borderColor = palette.divider,
+                            disabledContainerColor = palette.disabledContainer,
+                            disabledContentColor = palette.disabledContent,
+                            disabledSubtitleColor = palette.disabledContent,
                             onCheckedChange = onToggleSpoilerFree
                         )
                     }
