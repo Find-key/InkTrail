@@ -25,21 +25,25 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/bookshelf.png" width="200" alt="书架与实体书封面" />
-      <br /><sub>书架与程序化/自定义封面</sub>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/bookshelf.png" width="170" alt="书架与实体书封面" />
+      <br /><sub>书架与统一搜索栏</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/settings.png" width="200" alt="全局设置与墨水屏模式" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/book_detail.png" width="170" alt="书籍详情与封面配色" />
+      <br /><sub>书籍详情与封面配色</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/settings.png" width="170" alt="全局设置与墨水屏模式" />
       <br /><sub>外观、墨水屏与默认设置</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/reader.png" width="200" alt="沉浸阅读与排版调节" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/reader.png" width="170" alt="沉浸阅读与排版调节" />
       <br /><sub>竹青护眼与三段式排版面板</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/search.png" width="200" alt="划线批注与防剧透检索" />
-      <br /><sub>划线批注与防剧透保护</sub>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/search.png" width="170" alt="防剧透全书检索" />
+      <br /><sub>全书检索与防剧透保护</sub>
     </td>
   </tr>
 </table>
