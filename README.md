@@ -9,7 +9,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)
 ![Min SDK](https://img.shields.io/badge/Min_SDK-26-3DDC84?logo=android&logoColor=white)
-![Release](https://img.shields.io/badge/Release-v1.2.0-111111)
+![Release](https://img.shields.io/badge/Release-v1.3.0-111111)
 
 </div>
 
@@ -55,7 +55,8 @@
 * 内置四项可独立开关的文本清洗规则：**合并多余空行**、**修复异常硬换行**、**中西文混排加空格**、**段首缩进规范**，随时可关闭以对照原文。
 
 ### 3. 现代纸墨风 × 实体书封面与双栏主页
-* **书架与设置双栏设计**：顶部整合书库实时检索、排序切换、网格/列表视图与阅读状态胶囊筛选（全部 / 在读 / 未读 / 已读完）；独立「设置」页集中管理 **E-Ink 墨水屏全局模式**（纯白高对比、1 px 边框、零阴影与无动画切页）、**Material You 动态取色** 与默认排版偏好。
+* **书架与设置双栏设计**：顶部整合书库实时检索、排序切换、网格/列表视图与阅读状态胶囊筛选（全部 / 在读 / 未读 / 已读完）；独立「设置」页集中管理 **E-Ink 墨水屏全局模式**（纯白高对比、1 dp 边框、零阴影、无 Ripple 与无动画切页）、**Material You 动态取色** 与默认排版偏好。
+* **统一纸墨设计系统与主题隔离**：基于 `InkDesignTokens`、`InkPrimitives`（含 `48 dp` 无障碍触控热区与可取消 `InkSlider`）及 `InkOverlays`（抽屉、底部面板、独立 Dialog 窗口、排序菜单与 Snackbar）全面统一 Paper / Dark / E-Ink 视觉表现；阅读纸色与全局 E-Ink 模式解耦，支持亮色宿主下隔离渲染深色阅读器及系统栏状态同步。
 * **实体书造型封面（`BookCoverCard`）**：`0.68f` 比例与 `2/2/8/8 dp` 不对称书脊圆角，叠加左侧书脊压痕渐变与底部阅读进度条；内置 6 套低饱和度纸墨配色按书名稳定映射，并支持长按在详情卡片中切换配色或导入相册自定义封面。
 
 ### 4. 字符偏移锚点与沉浸式阅读体验
@@ -95,7 +96,7 @@ app/src/main/java/com/inktrail/reader/
 | **依赖注入与异步** | Hilt + KSP、Kotlin Coroutines + Flow |
 | **本地存储** | Room（书籍、章节字节偏移、高亮与书签）、DataStore Preferences |
 | **编码识别** | `com.github.albfernandez:juniversalchardet` |
-| **单元测试** | JUnit 4、MockK、`kotlinx-coroutines-test` |
+| **单元测试与 UI 验收** | JUnit 4、MockK、`kotlinx-coroutines-test`、Compose UI Instrumented Tests |
 | **构建基线** | AGP `9.1.1`（内置 Kotlin `2.2.10`）、Gradle `9.3.1`、`minSdk 26` / `targetSdk 36` / `compileSdk 37` |
 
 ## 本地构建与测试
@@ -106,10 +107,27 @@ app/src/main/java/com/inktrail/reader/
 # 运行核心引擎与业务逻辑单元测试（纯 JVM 离线执行）
 ./gradlew testDebugUnitTest
 
+# 运行 Compose UI 与系统栏集成测试（需连接 Android 设备或模拟器）
+./gradlew connectedDebugAndroidTest
+
 # 构建 Debug 安装包
 ./gradlew assembleDebug
 ```
 
 ## 下载与版本
 
-最新版本 **[v1.2.0](../../releases)** 在 v1.0.0 基础上完成了「现代纸墨风 × Readest / ReadYou」视觉重设计，新增内置霞鹜文楷、书架与设置双栏主页、程序化/自定义实体封面、全局 E-Ink 墨水屏模式、Material You 动态取色及三种全页翻页模式，可在右侧 **Releases** 页面下载 APK 安装体验。
+最新版本 **[v1.3.0](../../releases)** 在 v1.2.0 基础上完成了全应用 **Modern Ink & Paper 设计系统与弹层架构统一**（Phase 1–2.1）：
+
+- **主题与状态边界修复**：彻底解耦全局 E-Ink 模式与阅读纸色偏好，统一 `ReaderPalette` 语义配色与宿主/阅读器系统栏生命周期所有权（`SystemBarCoordinator`）。
+- **核心 UI 原语统一（`InkPrimitives` & `InkSlider`）**：补全 `enabled` / `loading` / `48 dp` 最小触控热区与 TalkBack 无障碍语义，明确区分 `InkSlider` 的正常提交、手势取消与禁用中断。
+- **全量弹层与容器适配（`InkOverlays`）**：统一阅读器底部面板（搜索 / 批注 / 排版）、章节抽屉、4 个业务 Dialog、书架排序菜单、Snackbar 及书籍详情 `ModalBottomSheet` 在 Paper / Dark / E-Ink 下的边框、透明遮罩、零阴影与无 Ripple 表现。
+- **完整回归测试覆盖**：新增 169 项 JVM 单元测试与 62 项 Android Instrumented Tests（覆盖主题隔离、像素采样、无障碍语义与交互回归）。
+
+可在右侧 **Releases** 页面下载 APK 安装体验。
+
+<details>
+<summary>历史版本：v1.2.0</summary>
+
+**[v1.2.0](../../releases/tag/v1.2.0)** 在 v1.0.0 基础上完成了「现代纸墨风 × Readest / ReadYou」视觉重设计，新增内置霞鹜文楷、书架与设置双栏主页、程序化/自定义实体封面、全局 E-Ink 墨水屏模式、Material You 动态取色及三种全页翻页模式。
+
+</details>
