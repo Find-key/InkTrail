@@ -113,7 +113,11 @@ object EngineAndStorageModule {
         context,
         InkTrailDatabase::class.java,
         InkTrailDatabase.DATABASE_NAME
-    ).addMigrations(InkTrailDatabase.MIGRATION_1_2, InkTrailDatabase.MIGRATION_2_3).build()
+    ).addMigrations(
+        InkTrailDatabase.MIGRATION_1_2,
+        InkTrailDatabase.MIGRATION_2_3,
+        InkTrailDatabase.MIGRATION_3_4
+    ).build()
 
     @Provides
     fun provideBookDao(db: InkTrailDatabase): BookDao = db.bookDao()

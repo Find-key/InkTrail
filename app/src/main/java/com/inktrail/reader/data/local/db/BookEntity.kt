@@ -20,7 +20,8 @@ data class BookEntity(
     val createdAt: Long,
     val coverPath: String? = null,
     val format: String = "TXT",
-    val hasInlineImages: Boolean = false
+    val hasInlineImages: Boolean = false,
+    val readingTimeSeconds: Long = 0L
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -36,7 +37,8 @@ fun BookEntity.toDomain(): Book = Book(
     createdAt = createdAt,
     coverPath = coverPath,
     format = runCatching { BookFormat.valueOf(format) }.getOrDefault(BookFormat.TXT),
-    hasInlineImages = hasInlineImages
+    hasInlineImages = hasInlineImages,
+    readingTimeSeconds = readingTimeSeconds
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -52,5 +54,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     createdAt = createdAt,
     coverPath = coverPath,
     format = format.name,
-    hasInlineImages = hasInlineImages
+    hasInlineImages = hasInlineImages,
+    readingTimeSeconds = readingTimeSeconds
 )

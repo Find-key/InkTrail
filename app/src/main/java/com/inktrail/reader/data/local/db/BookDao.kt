@@ -47,6 +47,11 @@ interface BookDao {
     )
     suspend fun updateBookCover(bookId: String, coverPath: String?)
 
+    @Query(
+        "UPDATE books SET readingTimeSeconds = readingTimeSeconds + :deltaSeconds WHERE id = :bookId"
+    )
+    suspend fun addReadingTime(bookId: String, deltaSeconds: Long)
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBookById(bookId: String)
 }

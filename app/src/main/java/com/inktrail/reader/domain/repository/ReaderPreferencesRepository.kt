@@ -56,4 +56,6 @@ interface ReaderPreferencesRepository {
     suspend fun updateLlmApiKey(apiKey: String)
 
     suspend fun updateLlmModel(model: String)
+
+    suspend fun addReadingTime(deltaSeconds: Long)
 }

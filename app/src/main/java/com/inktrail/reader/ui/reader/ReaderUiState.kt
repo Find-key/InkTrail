@@ -70,6 +70,7 @@ data class ReaderUiState(
     val isGeneratingCharacterGraph: Boolean = false,
     val characterGraphResult: CharacterGraphResult? = null,
     val characterGraphError: String? = null,
+    val sessionReadingSeconds: Long = 0L,
     val isLoading: Boolean = true,
     val isMenuVisible: Boolean = false,
     val activePanel: ReaderPanel = ReaderPanel.NONE,

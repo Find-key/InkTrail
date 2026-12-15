@@ -78,6 +78,9 @@ class ReaderViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var plotSummaryJob: Job? = null
     private var characterGraphJob: Job? = null
+    private var readingTimerJob: Job? = null
+    private var activeSessionStartMs: Long? = null
+    private var unpersistedReadingSeconds: Long = 0L
     private var lastPersistedAnchor: Pair<Int, Int>? = null
     private var allBookAnnotations: List<HighlightRange> = emptyList()
     private var oversizedWarningDismissed = false
@@ -975,7 +978,52 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    fun onReadingForegroundChanged(isForeground: Boolean) {
+        if (isForeground) {
+            if (activeSessionStartMs == null) {
+                activeSessionStartMs = System.currentTimeMillis()
+            }
+            if (readingTimerJob?.isActive != true) {
+                readingTimerJob = viewModelScope.launch {
+                    while (true) {
+                        kotlinx.coroutines.delay(5_000L)
+                        tickReadingTime(forceFlush = unpersistedReadingSeconds >= 10L)
+                    }
+                }
+            }
+        } else {
+            readingTimerJob?.cancel()
+            readingTimerJob = null
+            tickReadingTime(forceFlush = true)
+            activeSessionStartMs = null
+        }
+    }
+
+    private fun tickReadingTime(forceFlush: Boolean) {
+        val startedAt = activeSessionStartMs ?: return
+        val now = System.currentTimeMillis()
+        val deltaSec = ((now - startedAt) / 1000L).coerceAtLeast(0L)
+        if (deltaSec > 0L) {
+            activeSessionStartMs = startedAt + deltaSec * 1000L
+            unpersistedReadingSeconds += deltaSec
+            _uiState.update { it.copy(sessionReadingSeconds = it.sessionReadingSeconds + deltaSec) }
+        }
+        if (forceFlush && unpersistedReadingSeconds > 0L) {
+            val toPersist = unpersistedReadingSeconds
+            unpersistedReadingSeconds = 0L
+            persistScope.launch {
+                runCatching {
+                    bookRepository.addReadingTime(bookId, toPersist)
+                    preferencesRepository.addReadingTime(toPersist)
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
+        readingTimerJob?.cancel()
+        tickReadingTime(forceFlush = true)
+        activeSessionStartMs = null
         persistProgressImmediate()
         super.onCleared()
     }

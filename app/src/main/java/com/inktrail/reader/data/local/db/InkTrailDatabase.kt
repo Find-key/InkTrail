@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ChapterEntity::class,
         AnnotationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class InkTrailDatabase : RoomDatabase() {
@@ -32,6 +32,12 @@ abstract class InkTrailDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT 'TXT'")
                 db.execSQL("ALTER TABLE books ADD COLUMN hasInlineImages INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN readingTimeSeconds INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

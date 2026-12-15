@@ -148,6 +148,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inktrail.reader.LocalVolumeKeyInterceptor
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.formatReadingDuration
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
@@ -239,6 +240,7 @@ fun ReaderRoute(
         onOpenAiSheet = viewModel::openAiSheet,
         onGeneratePlotSummary = viewModel::generatePlotSummary,
         onGenerateCharacterGraph = viewModel::generateCharacterGraph,
+        onReadingForegroundChanged = viewModel::onReadingForegroundChanged,
         onClosePanel = viewModel::closeActivePanel,
         onSelectChapter = { idx ->
             viewModel.jumpToChapter(idx, 0, recordReturnAnchor = true)
@@ -306,6 +308,7 @@ fun ReaderScreen(
     onOpenAiSheet: () -> Unit,
     onGeneratePlotSummary: () -> Unit,
     onGenerateCharacterGraph: () -> Unit,
+    onReadingForegroundChanged: (Boolean) -> Unit,
     onClosePanel: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     onToggleBookmark: () -> Unit,
@@ -354,6 +357,25 @@ fun ReaderScreen(
     val resolvedBackground = if (palette.isEink) palette.background else animatedBackground
     val view = LocalView.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            onReadingForegroundChanged(true)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> onReadingForegroundChanged(true)
+                Lifecycle.Event.ON_PAUSE -> onReadingForegroundChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onReadingForegroundChanged(false)
+        }
+    }
 
     // Sync immersive status bars and light/dark status bar icons
     val showSystemBars = uiState.isMenuVisible || uiState.activePanel != ReaderPanel.NONE
@@ -726,7 +748,13 @@ fun ReaderScreen(
             chapterTitle = uiState.currentChapterTitle,
             chapters = uiState.chapters,
             currentChapterIndex = uiState.currentChapterIndex,
-            chapterProgressLabel = "第 ${uiState.currentChapterIndex + 1}/${uiState.chapters.size.coerceAtLeast(1)} 章 · 本章 ${uiState.currentPageInChapter + 1}/${uiState.currentChapterTotalPages} 页",
+            chapterProgressLabel = buildString {
+                append("第 ${uiState.currentChapterIndex + 1}/${uiState.chapters.size.coerceAtLeast(1)} 章 · 本章 ${uiState.currentPageInChapter + 1}/${uiState.currentChapterTotalPages} 页")
+                val totalBookSeconds = (uiState.book?.readingTimeSeconds ?: 0L) + uiState.sessionReadingSeconds
+                if (totalBookSeconds > 0L) {
+                    append(" · 已读 ${formatReadingDuration(totalBookSeconds)}")
+                }
+            },
             hasPrevChapter = uiState.currentChapterIndex > 0,
             hasNextChapter = uiState.currentChapterIndex + 1 < uiState.chapters.size,
             isBookmarked = uiState.isCurrentChapterBookmarked,

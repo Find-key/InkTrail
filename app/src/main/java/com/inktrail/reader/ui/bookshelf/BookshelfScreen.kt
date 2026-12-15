@@ -108,6 +108,7 @@ import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.domain.model.formatReadingDuration
 import com.inktrail.reader.ui.components.InkActionRow
 import com.inktrail.reader.ui.components.InkBoxedGroup
 import com.inktrail.reader.ui.components.InkButtonTier
@@ -1164,6 +1165,20 @@ private fun HomeSettingsPage(
             }
         }
 
+        InkBoxedGroup(sectionTitle = "阅读统计") {
+            InkActionRow(
+                title = "今日阅读时长",
+                subtitle = formatReadingDuration(preferences.todayReadingSeconds),
+                icon = Icons.Outlined.AutoStories
+            )
+            InkGroupDivider(insetStart = 50.dp)
+            InkActionRow(
+                title = "累计阅读时长",
+                subtitle = formatReadingDuration(preferences.totalReadingSeconds),
+                icon = Icons.Outlined.Storage
+            )
+        }
+
         InkBoxedGroup(sectionTitle = "关于墨辙") {
             InkActionRow(
                 title = "本地书库",
@@ -1328,7 +1343,7 @@ private fun BookDetailBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "最近阅读：${formatTimestamp(book.lastReadAt)}",
+                        text = "已读时长：${formatReadingDuration(book.readingTimeSeconds)} · 最近阅读：${formatTimestamp(book.lastReadAt)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

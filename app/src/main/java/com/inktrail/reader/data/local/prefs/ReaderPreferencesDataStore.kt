@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
@@ -80,7 +81,16 @@ class ReaderPreferencesDataStore @Inject constructor(
                 einkMode = prefs[Keys.EINK_MODE] ?: false,
                 llmBaseUrl = prefs[Keys.LLM_BASE_URL] ?: ReaderPreferences.DEFAULT_LLM_BASE_URL,
                 llmApiKey = prefs[Keys.LLM_API_KEY] ?: "",
-                llmModel = prefs[Keys.LLM_MODEL] ?: ReaderPreferences.DEFAULT_LLM_MODEL
+                llmModel = prefs[Keys.LLM_MODEL] ?: ReaderPreferences.DEFAULT_LLM_MODEL,
+                totalReadingSeconds = prefs[Keys.TOTAL_READING_SECONDS] ?: 0L,
+                todayReadingSeconds = run {
+                    val today = java.time.LocalDate.now().toString()
+                    if (prefs[Keys.TODAY_READING_DATE] == today) {
+                        prefs[Keys.TODAY_READING_SECONDS] ?: 0L
+                    } else {
+                        0L
+                    }
+                }
             )
         }
 
@@ -201,6 +211,22 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.LLM_MODEL] = model.trim() }
     }
 
+    override suspend fun addReadingTime(deltaSeconds: Long) {
+        if (deltaSeconds <= 0L) return
+        val today = java.time.LocalDate.now().toString()
+        dataStore.edit { prefs ->
+            val currentTotal = prefs[Keys.TOTAL_READING_SECONDS] ?: 0L
+            val currentToday = if (prefs[Keys.TODAY_READING_DATE] == today) {
+                prefs[Keys.TODAY_READING_SECONDS] ?: 0L
+            } else {
+                0L
+            }
+            prefs[Keys.TOTAL_READING_SECONDS] = currentTotal + deltaSeconds
+            prefs[Keys.TODAY_READING_DATE] = today
+            prefs[Keys.TODAY_READING_SECONDS] = currentToday + deltaSeconds
+        }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -226,5 +252,8 @@ class ReaderPreferencesDataStore @Inject constructor(
         val LLM_BASE_URL = stringPreferencesKey("llm_base_url")
         val LLM_API_KEY = stringPreferencesKey("llm_api_key")
         val LLM_MODEL = stringPreferencesKey("llm_model")
+        val TOTAL_READING_SECONDS = longPreferencesKey("total_reading_seconds")
+        val TODAY_READING_SECONDS = longPreferencesKey("today_reading_seconds")
+        val TODAY_READING_DATE = stringPreferencesKey("today_reading_date")
     }
 }

@@ -52,7 +52,9 @@ data class ReaderPreferences(
     val einkMode: Boolean = false,
     val llmBaseUrl: String = DEFAULT_LLM_BASE_URL,
     val llmApiKey: String = "",
-    val llmModel: String = DEFAULT_LLM_MODEL
+    val llmModel: String = DEFAULT_LLM_MODEL,
+    val totalReadingSeconds: Long = 0L,
+    val todayReadingSeconds: Long = 0L
 ) {
     val isLlmConfigured: Boolean
         get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()
