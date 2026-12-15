@@ -1045,7 +1045,8 @@ private fun ReaderPageTurner(
         uiState.activePanel == ReaderPanel.NONE &&
         uiState.pendingSelection == null &&
         uiState.editingAnnotation == null
-    val canSwipePages = uiState.activePanel == ReaderPanel.NONE &&
+    val canSwipePages = !focusLineMode &&
+        uiState.activePanel == ReaderPanel.NONE &&
         uiState.pendingSelection == null &&
         uiState.editingAnnotation == null
 
@@ -1673,11 +1674,69 @@ private fun ReaderPageCanvas(
         .coerceIn(0f, 1f)
     val pageOverallPercent = (pageOverallFraction * 100f).toInt()
 
+    val latestOnAnimateToPage by rememberUpdatedState(onAnimateToPage)
+    val latestPageLines by rememberUpdatedState(pageLines)
+    val latestFocusedLine by rememberUpdatedState(safeFocusedLineIdx)
+    val haptic = LocalHapticFeedback.current
+    val dialTracker = remember { FocusDialTracker(focusLineSensitivity) }
+    dialTracker.setSensitivity(focusLineSensitivity)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
             .onGloballyPositioned { rootWindowPos = it.positionInWindow() }
+            .pointerInput(pageItem.stableKey, showFocusStepper, focusLineSensitivity) {
+                if (!showFocusStepper || pendingSelection != null) return@pointerInput
+                var accDx = 0f
+                var accDy = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        dialTracker.reset()
+                        accDx = 0f
+                        accDy = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        accDx += dragAmount.x
+                        accDy += dragAmount.y
+                        val steps = dialTracker.onDragDelta(accDx, accDy)
+                        if (accDx * accDx + accDy * accDy >= 100f) {
+                            accDx = 0f
+                            accDy = 0f
+                        }
+                        if (steps != 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val lines = latestPageLines
+                            if (lines.isNotEmpty()) {
+                                val current = latestFocusedLine
+                                val target = current + steps
+                                when {
+                                    target < 0 -> {
+                                        if (pageIndexInPager > 0) {
+                                            latestOnAnimateToPage(pageIndexInPager - 1)
+                                        } else {
+                                            focusedLineIndex = 0
+                                        }
+                                    }
+                                    target >= lines.size -> {
+                                        if (pageIndexInPager + 1 < totalPagerCount) {
+                                            latestOnAnimateToPage(pageIndexInPager + 1)
+                                        } else {
+                                            focusedLineIndex = lines.lastIndex
+                                        }
+                                    }
+                                    else -> {
+                                        focusedLineIndex = target
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onDragEnd = { dialTracker.reset() },
+                    onDragCancel = { dialTracker.reset() }
+                )
+            }
             .pointerInput(pageItem.stableKey) {
                 detectTapGestures { offset ->
                     if (latestPendingSelection != null) {
@@ -1944,150 +2003,7 @@ private fun ReaderPageCanvas(
                     palette = palette,
                     horizontalMarginDp = horizontalMarginDp
                 )
-
-                if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
-                    FocusLineDial(
-                        currentLineIndex = safeFocusedLineIdx,
-                        totalLines = pageLines.size,
-                        sensitivity = focusLineSensitivity,
-                        palette = palette,
-                        onStepLines = { delta ->
-                            if (delta > 0) {
-                                val next = safeFocusedLineIdx + delta
-                                if (next < pageLines.size) {
-                                    focusedLineIndex = next
-                                } else if (pageIndexInPager + 1 < totalPagerCount) {
-                                    onAnimateToPage(pageIndexInPager + 1)
-                                } else {
-                                    focusedLineIndex = pageLines.lastIndex
-                                }
-                            } else if (delta < 0) {
-                                val prev = safeFocusedLineIdx + delta
-                                if (prev >= 0) {
-                                    focusedLineIndex = prev
-                                } else if (pageIndexInPager > 0) {
-                                    onAnimateToPage(pageIndexInPager - 1)
-                                } else {
-                                    focusedLineIndex = 0
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 10.dp)
-                    )
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun FocusLineDial(
-    currentLineIndex: Int,
-    totalLines: Int,
-    sensitivity: Float,
-    palette: ReaderPalette,
-    onStepLines: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptic = LocalHapticFeedback.current
-    val tracker = remember { FocusDialTracker(sensitivity) }
-    tracker.setSensitivity(sensitivity)
-    var pointerAngleRad by remember { mutableStateOf<Float?>(null) }
-    val latestOnStep by rememberUpdatedState(onStepLines)
-
-    Box(
-        modifier = modifier
-            .size(86.dp)
-            .clip(CircleShape)
-            .background(palette.surface.copy(alpha = if (palette.isEink) 1f else 0.94f))
-            .border(1.2.dp, palette.divider, CircleShape)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        tracker.reset()
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val dx = offset.x - cx
-                        val dy = offset.y - cy
-                        tracker.onPointerAngle(dx, dy)
-                        if (dx * dx + dy * dy >= 64f) {
-                            pointerAngleRad = kotlin.math.atan2(dy, dx)
-                        }
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val dx = change.position.x - cx
-                        val dy = change.position.y - cy
-                        if (dx * dx + dy * dy >= 64f) {
-                            pointerAngleRad = kotlin.math.atan2(dy, dx)
-                        }
-                        val steps = tracker.onPointerAngle(dx, dy)
-                        if (steps != 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnStep(steps)
-                        }
-                    },
-                    onDragEnd = {
-                        tracker.reset()
-                        pointerAngleRad = null
-                    },
-                    onDragCancel = {
-                        tracker.reset()
-                        pointerAngleRad = null
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-            val radius = size.minDimension / 2f - 4.dp.toPx()
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                color = palette.divider.copy(alpha = 0.6f),
-                radius = radius,
-                center = center,
-                style = Stroke(width = 2.dp.toPx())
-            )
-            // Subtle 8 dial tick marks
-            for (i in 0 until 8) {
-                val rad = Math.toRadians(i * 45.0).toFloat()
-                val inner = radius - 3.dp.toPx()
-                val outer = radius + 2.dp.toPx()
-                drawLine(
-                    color = palette.secondaryText.copy(alpha = 0.45f),
-                    start = Offset(center.x + inner * kotlin.math.cos(rad), center.y + inner * kotlin.math.sin(rad)),
-                    end = Offset(center.x + outer * kotlin.math.cos(rad), center.y + outer * kotlin.math.sin(rad)),
-                    strokeWidth = 1.2.dp.toPx()
-                )
-            }
-            val angle = pointerAngleRad
-            if (angle != null) {
-                val knobPos = Offset(
-                    x = center.x + radius * kotlin.math.cos(angle),
-                    y = center.y + radius * kotlin.math.sin(angle)
-                )
-                drawCircle(
-                    color = palette.accent,
-                    radius = 5.dp.toPx(),
-                    center = knobPos
-                )
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "${currentLineIndex + 1}/$totalLines",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = palette.primaryText
-            )
-            Text(
-                text = "画圈",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = palette.secondaryText
-            )
         }
     }
 }

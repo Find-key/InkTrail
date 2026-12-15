@@ -16,6 +16,8 @@ class FocusDialTracker(
     private var sensitivity: Float = 1.0f
 ) {
     private var lastAngleDeg: Float? = null
+    private var prevVecX: Float? = null
+    private var prevVecY: Float? = null
     private var accumulatedDeg: Float = 0f
 
     fun setSensitivity(value: Float) {
@@ -24,7 +26,29 @@ class FocusDialTracker(
 
     fun reset() {
         lastAngleDeg = null
+        prevVecX = null
+        prevVecY = null
         accumulatedDeg = 0f
+    }
+
+    /**
+     * Center-free circular gesture tracking using the turning angle between consecutive
+     * drag segments. Works anywhere on screen without a fixed dial center:
+     * - clockwise turn -> positive steps (next line)
+     * - counter-clockwise turn -> negative steps (previous line)
+     */
+    fun onDragDelta(dx: Float, dy: Float, minSegmentPx: Float = 10f): Int {
+        if (dx * dx + dy * dy < minSegmentPx * minSegmentPx) return 0
+        val px = prevVecX
+        val py = prevVecY
+        prevVecX = dx
+        prevVecY = dy
+        if (px == null || py == null) return 0
+
+        val cross = px * dy - py * dx
+        val dot = px * dx + py * dy
+        val turnDeg = Math.toDegrees(atan2(cross.toDouble(), dot.toDouble())).toFloat()
+        return accumulateDelta(turnDeg)
     }
 
     fun onPointerAngle(dx: Float, dy: Float, minRadiusPx: Float = 8f): Int {
@@ -37,8 +61,11 @@ class FocusDialTracker(
         var delta = angleDeg - prev
         if (delta > 180f) delta -= 360f
         if (delta < -180f) delta += 360f
+        return accumulateDelta(delta)
+    }
 
-        accumulatedDeg += delta
+    private fun accumulateDelta(deltaDeg: Float): Int {
+        accumulatedDeg += deltaDeg
         val stepDeg = BASE_DEGREES_PER_STEP / sensitivity
         var steps = 0
         while (accumulatedDeg >= stepDeg) {

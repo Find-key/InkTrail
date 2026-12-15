@@ -31,4 +31,20 @@ class FocusDialTrackerTest {
         val rad = Math.toRadians(45.0)
         assertEquals(2, tracker.onPointerAngle((100.0 * cos(rad)).toFloat(), (100.0 * sin(rad)).toFloat()))
     }
+
+    @Test
+    fun `center-free drag delta detects clockwise and counter-clockwise circles anywhere`() {
+        val tracker = FocusDialTracker(sensitivity = 1.0f) // 45 deg per step
+        // Clockwise square-ish path: right -> down -> left -> up (each turn is +90 deg = +2 steps)
+        assertEquals(0, tracker.onDragDelta(20f, 0f))
+        assertEquals(2, tracker.onDragDelta(0f, 20f))
+        assertEquals(2, tracker.onDragDelta(-20f, 0f))
+        assertEquals(2, tracker.onDragDelta(0f, -20f))
+
+        // Counter-clockwise path: right -> up -> left (-90 deg per turn = -2 steps)
+        tracker.reset()
+        assertEquals(0, tracker.onDragDelta(20f, 0f))
+        assertEquals(-2, tracker.onDragDelta(0f, -20f))
+        assertEquals(-2, tracker.onDragDelta(-20f, 0f))
+    }
 }
