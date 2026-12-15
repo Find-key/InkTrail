@@ -6,6 +6,7 @@ import com.inktrail.reader.domain.model.ReaderPreferences
 
 enum class HomeTab(val label: String) {
     BOOKSHELF("书架"),
+    STATS("统计"),
     SETTINGS("设置")
 }
 
@@ -93,8 +94,8 @@ data class BookshelfUiState(
         }
 }
 
-private fun Book.isUnread(): Boolean = currentChapterIndex == 0 && currentCharOffset == 0
+internal fun Book.isUnread(): Boolean = currentChapterIndex == 0 && currentCharOffset == 0
 
-private fun Book.isFinished(): Boolean =
+internal fun Book.isFinished(): Boolean =
     totalChapters > 1 && currentChapterIndex >= totalChapters - 1
 

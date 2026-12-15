@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -248,16 +249,16 @@ fun BookshelfScreen(
         containerColor = tokens.windowBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if (uiState.selectedTab == HomeTab.BOOKSHELF) {
-                ReadestReadYouTopBar(
+            when (uiState.selectedTab) {
+                HomeTab.BOOKSHELF -> ReadestReadYouTopBar(
                     uiState = uiState,
                     onSearchQueryChange = onSearchQueryChange,
                     onUpdateSortOrder = onUpdateSortOrder,
                     onToggleLayoutMode = onToggleLayoutMode,
                     onUpdateFilter = onUpdateFilter
                 )
-            } else {
-                HomeSettingsTopBar()
+                HomeTab.STATS -> HomeTitleTopBar(title = "阅读统计")
+                HomeTab.SETTINGS -> HomeTitleTopBar(title = "设置")
             }
         },
         bottomBar = {
@@ -298,30 +299,39 @@ fun BookshelfScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (uiState.selectedTab == HomeTab.SETTINGS) {
-                HomeSettingsPage(
-                    bookCount = uiState.books.size,
-                    preferences = uiState.preferences,
-                    onUpdateEinkMode = onUpdateEinkMode,
-                    onUpdateUseDynamicColor = onUpdateUseDynamicColor,
-                    onUpdateTheme = onUpdateTheme,
-                    onUpdatePageTurnMode = onUpdatePageTurnMode,
-                    onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
-                    onUpdateSpoilerFreeMode = onUpdateSpoilerFreeMode,
-                    onUpdateShowPaperTexture = onUpdateShowPaperTexture,
-                    onUpdateShowBottomProgressLine = onUpdateShowBottomProgressLine,
-                    onUpdateCleanerEnabled = onUpdateCleanerEnabled,
-                    onUpdateMergeBlankLines = onUpdateMergeBlankLines,
-                    onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
-                    onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
-                    llmTestState = uiState.llmTestState,
-                    onSaveLlmConfig = onSaveLlmConfig,
-                    onTestLlmConnection = onTestLlmConnection,
-                    onResetLlmTestState = onResetLlmTestState,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                when {
+            when (uiState.selectedTab) {
+                HomeTab.STATS -> {
+                    HomeStatsPage(
+                        books = uiState.books,
+                        preferences = uiState.preferences,
+                        onOpenBook = onOpenBook,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                HomeTab.SETTINGS -> {
+                    HomeSettingsPage(
+                        bookCount = uiState.books.size,
+                        preferences = uiState.preferences,
+                        onUpdateEinkMode = onUpdateEinkMode,
+                        onUpdateUseDynamicColor = onUpdateUseDynamicColor,
+                        onUpdateTheme = onUpdateTheme,
+                        onUpdatePageTurnMode = onUpdatePageTurnMode,
+                        onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
+                        onUpdateSpoilerFreeMode = onUpdateSpoilerFreeMode,
+                        onUpdateShowPaperTexture = onUpdateShowPaperTexture,
+                        onUpdateShowBottomProgressLine = onUpdateShowBottomProgressLine,
+                        onUpdateCleanerEnabled = onUpdateCleanerEnabled,
+                        onUpdateMergeBlankLines = onUpdateMergeBlankLines,
+                        onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
+                        onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
+                        llmTestState = uiState.llmTestState,
+                        onSaveLlmConfig = onSaveLlmConfig,
+                        onTestLlmConnection = onTestLlmConnection,
+                        onResetLlmTestState = onResetLlmTestState,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                HomeTab.BOOKSHELF -> when {
                     !uiState.isLoading && uiState.books.isEmpty() -> {
                         EmptyBookshelfView(
                             onImportClick = onImportClick,
@@ -578,7 +588,7 @@ private fun ReadestReadYouTopBar(
 }
 
 @Composable
-private fun HomeSettingsTopBar() {
+private fun HomeTitleTopBar(title: String) {
     val tokens = LocalInkDesignTokens.current
     Column(
         modifier = Modifier
@@ -588,7 +598,7 @@ private fun HomeSettingsTopBar() {
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
     ) {
         Text(
-            text = "设置",
+            text = title,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -613,6 +623,7 @@ private fun ReadYouBottomNavigationBar(
                 val selected = selectedTab == tab
                 val icon = when (tab) {
                     HomeTab.BOOKSHELF -> Icons.AutoMirrored.Outlined.LibraryBooks
+                    HomeTab.STATS -> Icons.Outlined.BarChart
                     HomeTab.SETTINGS -> Icons.Outlined.Settings
                 }
                 NavigationBarItem(
@@ -1163,20 +1174,6 @@ private fun HomeSettingsPage(
                     }
                 }
             }
-        }
-
-        InkBoxedGroup(sectionTitle = "阅读统计") {
-            InkActionRow(
-                title = "今日阅读时长",
-                subtitle = formatReadingDuration(preferences.todayReadingSeconds),
-                icon = Icons.Outlined.AutoStories
-            )
-            InkGroupDivider(insetStart = 50.dp)
-            InkActionRow(
-                title = "累计阅读时长",
-                subtitle = formatReadingDuration(preferences.totalReadingSeconds),
-                icon = Icons.Outlined.Storage
-            )
         }
 
         InkBoxedGroup(sectionTitle = "关于墨辙") {
