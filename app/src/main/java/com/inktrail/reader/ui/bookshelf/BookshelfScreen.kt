@@ -195,7 +195,8 @@ fun BookshelfRoute(
         onClearError = viewModel::clearError,
         onSaveLlmConfig = viewModel::saveLlmConfig,
         onTestLlmConnection = viewModel::testLlmConnection,
-        onResetLlmTestState = viewModel::resetLlmTestState
+        onResetLlmTestState = viewModel::resetLlmTestState,
+        onReplayReaderGuide = viewModel::replayReaderGuide
     )
 }
 
@@ -231,7 +232,8 @@ fun BookshelfScreen(
     onClearError: () -> Unit,
     onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
     onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
-    onResetLlmTestState: () -> Unit
+    onResetLlmTestState: () -> Unit,
+    onReplayReaderGuide: () -> Unit
 ) {
     val tokens = LocalInkDesignTokens.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -328,6 +330,7 @@ fun BookshelfScreen(
                         onSaveLlmConfig = onSaveLlmConfig,
                         onTestLlmConnection = onTestLlmConnection,
                         onResetLlmTestState = onResetLlmTestState,
+                        onReplayReaderGuide = onReplayReaderGuide,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -832,6 +835,7 @@ private fun HomeSettingsPage(
     onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
     onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
     onResetLlmTestState: () -> Unit,
+    onReplayReaderGuide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalInkDesignTokens.current
@@ -1177,6 +1181,13 @@ private fun HomeSettingsPage(
         }
 
         InkBoxedGroup(sectionTitle = "关于墨辙") {
+            InkActionRow(
+                title = "阅读手势与功能引导",
+                subtitle = "下次打开任意书籍时重新展示操作引导",
+                icon = Icons.Outlined.AutoStories,
+                onClick = onReplayReaderGuide
+            )
+            InkGroupDivider(insetStart = 50.dp)
             InkActionRow(
                 title = "本地书库",
                 subtitle = "已收录 $bookCount 本离线 TXT 书籍",

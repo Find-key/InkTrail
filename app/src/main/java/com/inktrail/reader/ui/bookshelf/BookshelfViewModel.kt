@@ -270,4 +270,11 @@ class BookshelfViewModel @Inject constructor(
     fun resetLlmTestState() {
         _uiState.update { it.copy(llmTestState = LlmConnectionTestState.Idle) }
     }
+
+    fun replayReaderGuide() {
+        viewModelScope.launch {
+            preferencesRepository.updateHasSeenReaderGuide(false)
+            _uiState.update { it.copy(errorMessage = "已重置操作引导，下次打开任意书籍时将再次展示") }
+        }
+    }
 }

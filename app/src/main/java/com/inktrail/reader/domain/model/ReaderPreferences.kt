@@ -57,7 +57,8 @@ data class ReaderPreferences(
     val totalReadingSeconds: Long = 0L,
     val todayReadingSeconds: Long = 0L,
     val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE,
-    val focusLineSensitivity: Float = DEFAULT_FOCUS_LINE_SENSITIVITY
+    val focusLineSensitivity: Float = DEFAULT_FOCUS_LINE_SENSITIVITY,
+    val hasSeenReaderGuide: Boolean = false
 ) {
     val isLlmConfigured: Boolean
         get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()

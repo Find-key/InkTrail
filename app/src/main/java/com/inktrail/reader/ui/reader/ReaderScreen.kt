@@ -168,6 +168,7 @@ import com.inktrail.reader.ui.components.InkTieredButton
 import com.inktrail.reader.ui.reader.components.AddNoteForSelectionDialog
 import com.inktrail.reader.ui.reader.components.AiAssistantSheet
 import com.inktrail.reader.ui.reader.components.AnnotationsListSheet
+import com.inktrail.reader.ui.reader.components.ReaderOnboardingOverlay
 import com.inktrail.reader.ui.reader.components.TermExplanationSheet
 import com.inktrail.reader.ui.reader.components.BookSearchSheet
 import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
@@ -294,6 +295,7 @@ fun ReaderRoute(
         onUpdateChineseConversionMode = viewModel::updateChineseConversionMode,
         onUpdateFocusLineMode = viewModel::updateFocusLineMode,
         onUpdateFocusLineSensitivity = viewModel::updateFocusLineSensitivity,
+        onMarkReaderGuideSeen = viewModel::markReaderGuideSeen,
         onUpdateEinkMode = viewModel::updateEinkMode,
         onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
         onDismissOversizedLineWarning = viewModel::dismissOversizedLineWarning,
@@ -366,6 +368,7 @@ fun ReaderScreen(
     onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
     onUpdateFocusLineSensitivity: (Float) -> Unit,
+    onMarkReaderGuideSeen: () -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismissOversizedLineWarning: () -> Unit,
@@ -904,6 +907,17 @@ fun ReaderScreen(
                 onRetry = onRetryExplainTerm,
                 onJumpToReference = onJumpToTermReference,
                 onDismiss = onClosePanel
+            )
+        }
+
+        if (!prefs.hasSeenReaderGuide &&
+            !uiState.isLoading &&
+            !uiState.isFileMissing &&
+            uiState.pages.isNotEmpty()
+        ) {
+            ReaderOnboardingOverlay(
+                palette = palette,
+                onDismiss = onMarkReaderGuideSeen
             )
         }
 

@@ -869,6 +869,10 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateFocusLineSensitivity(sensitivity) }
     }
 
+    fun markReaderGuideSeen() {
+        viewModelScope.launch { preferencesRepository.updateHasSeenReaderGuide(true) }
+    }
+
     fun dismissOversizedLineWarning() {
         oversizedWarningDismissed = true
         _uiState.update { it.copy(oversizedLineWarningVisible = false) }

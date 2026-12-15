@@ -63,4 +63,6 @@ interface ReaderPreferencesRepository {
     suspend fun updateChineseConversionMode(mode: ChineseConversionMode)
 
     suspend fun updateFocusLineSensitivity(sensitivity: Float)
+
+    suspend fun updateHasSeenReaderGuide(seen: Boolean)
 }

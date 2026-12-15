@@ -98,7 +98,8 @@ class ReaderPreferencesDataStore @Inject constructor(
                     .coerceIn(
                         ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY,
                         ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY
-                    )
+                    ),
+                hasSeenReaderGuide = prefs[Keys.HAS_SEEN_READER_GUIDE] ?: false
             )
         }
 
@@ -247,6 +248,10 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.FOCUS_LINE_SENSITIVITY] = clamped }
     }
 
+    override suspend fun updateHasSeenReaderGuide(seen: Boolean) {
+        dataStore.edit { it[Keys.HAS_SEEN_READER_GUIDE] = seen }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -277,5 +282,6 @@ class ReaderPreferencesDataStore @Inject constructor(
         val TODAY_READING_DATE = stringPreferencesKey("today_reading_date")
         val CHINESE_CONVERSION_MODE = stringPreferencesKey("chinese_conversion_mode")
         val FOCUS_LINE_SENSITIVITY = floatPreferencesKey("focus_line_sensitivity")
+        val HAS_SEEN_READER_GUIDE = booleanPreferencesKey("has_seen_reader_guide")
     }
 }
