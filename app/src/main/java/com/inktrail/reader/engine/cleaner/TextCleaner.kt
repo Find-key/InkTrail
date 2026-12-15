@@ -1,5 +1,7 @@
 package com.inktrail.reader.engine.cleaner
 
+import com.inktrail.reader.engine.converter.ChineseConversionMode
+import com.inktrail.reader.engine.converter.ChineseScriptConverter
 import com.inktrail.reader.engine.importer.InlineImageMarker
 
 /**
@@ -11,7 +13,8 @@ data class TextCleanerOptions(
     val mergeBlankLines: Boolean = true,
     val fixHardLineBreaks: Boolean = true,
     val addCjkSpacing: Boolean = true,
-    val normalizeParagraphIndent: Boolean = false
+    val normalizeParagraphIndent: Boolean = false,
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE
 )
 
 /**
@@ -20,8 +23,9 @@ data class TextCleanerOptions(
 class TextCleaner {
 
     fun clean(rawText: String, options: TextCleanerOptions = TextCleanerOptions()): String {
-        if (!options.enabled || rawText.isEmpty()) {
-            return rawText
+        if (rawText.isEmpty()) return rawText
+        if (!options.enabled) {
+            return ChineseScriptConverter.convert(rawText, options.chineseConversionMode)
         }
 
         val normalizedNewlines = rawText
@@ -49,7 +53,7 @@ class TextCleaner {
             result = applyParagraphIndent(result)
         }
 
-        return result
+        return ChineseScriptConverter.convert(result, options.chineseConversionMode)
     }
 
     private fun mergeHardWrappedLines(lines: List<String>): List<String> {

@@ -14,6 +14,7 @@ import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -90,7 +91,8 @@ class ReaderPreferencesDataStore @Inject constructor(
                     } else {
                         0L
                     }
-                }
+                },
+                chineseConversionMode = ChineseConversionMode.fromName(prefs[Keys.CHINESE_CONVERSION_MODE])
             )
         }
 
@@ -227,6 +229,10 @@ class ReaderPreferencesDataStore @Inject constructor(
         }
     }
 
+    override suspend fun updateChineseConversionMode(mode: ChineseConversionMode) {
+        dataStore.edit { it[Keys.CHINESE_CONVERSION_MODE] = mode.name }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -255,5 +261,6 @@ class ReaderPreferencesDataStore @Inject constructor(
         val TOTAL_READING_SECONDS = longPreferencesKey("total_reading_seconds")
         val TODAY_READING_SECONDS = longPreferencesKey("today_reading_seconds")
         val TODAY_READING_DATE = stringPreferencesKey("today_reading_date")
+        val CHINESE_CONVERSION_MODE = stringPreferencesKey("chinese_conversion_mode")
     }
 }

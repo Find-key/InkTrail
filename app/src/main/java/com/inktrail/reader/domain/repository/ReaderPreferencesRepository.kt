@@ -4,6 +4,7 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import kotlinx.coroutines.flow.Flow
 
 interface ReaderPreferencesRepository {
@@ -58,4 +59,6 @@ interface ReaderPreferencesRepository {
     suspend fun updateLlmModel(model: String)
 
     suspend fun addReadingTime(deltaSeconds: Long)
+
+    suspend fun updateChineseConversionMode(mode: ChineseConversionMode)
 }

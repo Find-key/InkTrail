@@ -18,6 +18,7 @@ import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
 import com.inktrail.reader.engine.ai.LlmConfig
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.paginator.MeasureCallback
 import com.inktrail.reader.engine.paginator.Paginator
@@ -125,7 +126,8 @@ class ReaderViewModel @Inject constructor(
                         prevPrefs.horizontalMarginDp != prefs.horizontalMarginDp ||
                         prevPrefs.paragraphSpacingDp != prefs.paragraphSpacingDp ||
                         prevPrefs.fontFamily != prefs.fontFamily ||
-                        prevPrefs.justifiedAlignment != prefs.justifiedAlignment
+                        prevPrefs.justifiedAlignment != prefs.justifiedAlignment ||
+                        prevPrefs.chineseConversionMode != prefs.chineseConversionMode
                 val spoilerChanged = prevPrefs.spoilerFreeMode != prefs.spoilerFreeMode
 
                 _uiState.update {
@@ -743,6 +745,10 @@ class ReaderViewModel @Inject constructor(
 
     fun updateNormalizeParagraphIndent(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateNormalizeParagraphIndent(enabled) }
+    }
+
+    fun updateChineseConversionMode(mode: ChineseConversionMode) {
+        viewModelScope.launch { preferencesRepository.updateChineseConversionMode(mode) }
     }
 
     fun updateFocusLineMode(enabled: Boolean) {

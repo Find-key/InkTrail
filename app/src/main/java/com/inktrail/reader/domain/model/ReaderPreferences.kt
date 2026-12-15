@@ -1,6 +1,7 @@
 package com.inktrail.reader.domain.model
 
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 
 enum class ReaderFontFamily(val displayName: String) {
     WENKAI("霞鹜文楷"),
@@ -54,7 +55,8 @@ data class ReaderPreferences(
     val llmApiKey: String = "",
     val llmModel: String = DEFAULT_LLM_MODEL,
     val totalReadingSeconds: Long = 0L,
-    val todayReadingSeconds: Long = 0L
+    val todayReadingSeconds: Long = 0L,
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE
 ) {
     val isLlmConfigured: Boolean
         get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()
@@ -66,7 +68,8 @@ data class ReaderPreferences(
         mergeBlankLines = mergeBlankLines,
         fixHardLineBreaks = fixHardLineBreaks,
         addCjkSpacing = addCjkSpacing,
-        normalizeParagraphIndent = normalizeParagraphIndent
+        normalizeParagraphIndent = normalizeParagraphIndent,
+        chineseConversionMode = chineseConversionMode
     )
 
     companion object {

@@ -56,6 +56,7 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.ui.components.InkBoxedGroup
 import com.inktrail.reader.ui.components.InkGroupDivider
 import com.inktrail.reader.ui.components.InkSlider
@@ -93,6 +94,7 @@ fun TypographySettingsSheet(
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
+    onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
@@ -475,6 +477,50 @@ fun TypographySettingsSheet(
                                         surfaceColor = palette.surface,
                                         onCheckedChange = onUpdateNormalizeParagraphIndent
                                     )
+                                }
+                            }
+
+                            InkBoxedGroup(
+                                sectionTitle = "简繁转换",
+                                containerColor = palette.surface,
+                                borderColor = palette.divider,
+                                titleColor = palette.secondaryText
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ChineseConversionMode.entries.forEach { mode ->
+                                        val selected = preferences.chineseConversionMode == mode
+                                        val pillShape = RoundedCornerShape(10.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(pillShape)
+                                                .background(
+                                                    if (selected) palette.accent.copy(alpha = 0.14f)
+                                                    else palette.cardAlt.copy(alpha = 0.5f)
+                                                )
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) palette.accent else palette.divider,
+                                                    shape = pillShape
+                                                )
+                                                .clickable { onUpdateChineseConversionMode(mode) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = mode.displayName,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                color = if (selected) palette.accent else palette.primaryText
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

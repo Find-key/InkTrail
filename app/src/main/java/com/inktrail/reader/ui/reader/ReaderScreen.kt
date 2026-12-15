@@ -149,6 +149,7 @@ import com.inktrail.reader.LocalVolumeKeyInterceptor
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.formatReadingDuration
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
@@ -278,6 +279,7 @@ fun ReaderRoute(
         onUpdateFixHardLineBreaks = viewModel::updateFixHardLineBreaks,
         onUpdateAddCjkSpacing = viewModel::updateAddCjkSpacing,
         onUpdateNormalizeParagraphIndent = viewModel::updateNormalizeParagraphIndent,
+        onUpdateChineseConversionMode = viewModel::updateChineseConversionMode,
         onUpdateFocusLineMode = viewModel::updateFocusLineMode,
         onUpdateEinkMode = viewModel::updateEinkMode,
         onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
@@ -344,6 +346,7 @@ fun ReaderScreen(
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
+    onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
@@ -519,7 +522,8 @@ fun ReaderScreen(
                 prefs.horizontalMarginDp,
                 prefs.paragraphSpacingDp,
                 prefs.fontFamily,
-                prefs.justifiedAlignment
+                prefs.justifiedAlignment,
+                prefs.chineseConversionMode
             ) {
                 PaginationSpec(
                     contentWidthPx = widthPx,
@@ -529,7 +533,8 @@ fun ReaderScreen(
                     horizontalMarginDp = prefs.horizontalMarginDp,
                     paragraphSpacingDp = prefs.paragraphSpacingDp,
                     fontFamily = prefs.fontFamily,
-                    justifiedAlignment = prefs.justifiedAlignment
+                    justifiedAlignment = prefs.justifiedAlignment,
+                    chineseConversionMode = prefs.chineseConversionMode
                 )
             }
 
@@ -809,6 +814,7 @@ fun ReaderScreen(
             onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
             onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
             onUpdateNormalizeParagraphIndent = onUpdateNormalizeParagraphIndent,
+            onUpdateChineseConversionMode = onUpdateChineseConversionMode,
             onUpdateFocusLineMode = onUpdateFocusLineMode,
             onUpdateEinkMode = onUpdateEinkMode,
             onUpdateUseDynamicColor = onUpdateUseDynamicColor,
