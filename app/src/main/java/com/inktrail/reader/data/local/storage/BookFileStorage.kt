@@ -166,9 +166,10 @@ class AndroidBookFileStorage @Inject constructor(
         val targetFile = File(coversDir, "${bookId}_${System.currentTimeMillis()}.jpg")
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openStream()?.use { stream ->
+        val boundsStream = openStream() ?: throw IOException("无法读取所选封面图片")
+        boundsStream.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IOException("无法读取所选封面图片")
+        }
 
         val maxDim = max(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
