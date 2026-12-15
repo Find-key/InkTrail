@@ -51,6 +51,7 @@ class ImportBookUseCase @Inject constructor(
         val bookId = UUID.randomUUID().toString()
         var copiedFile: CopiedBookFile? = null
         var normalizedTextFile: File? = null
+        var extractedCoverPath: String? = null
         var usedImagesDir = false
         var lastReportedBytes = -COPY_PROGRESS_STEP_BYTES
 
@@ -85,6 +86,9 @@ class ImportBookUseCase @Inject constructor(
                         else -> mobiExtractor.extract(File(copied.filePath), imagesDir)
                     }
                     usedImagesDir = extracted.images.isNotEmpty()
+                    extractedCoverPath = extracted.coverImageFile?.let { coverFile ->
+                        runCatching { bookFileStorage.saveCoverImageFromFile(bookId, coverFile) }.getOrNull()
+                    }
 
                     val normalized = buildString {
                         extracted.chapters.forEachIndexed { index, chapter ->
@@ -142,6 +146,7 @@ class ImportBookUseCase @Inject constructor(
                 currentCharOffset = 0,
                 lastReadAt = now,
                 createdAt = now,
+                coverPath = extractedCoverPath,
                 format = when (format) {
                     BookFormat.EPUB -> DomainBookFormat.EPUB
                     BookFormat.MOBI -> DomainBookFormat.MOBI
@@ -168,10 +173,12 @@ class ImportBookUseCase @Inject constructor(
             send(ImportProgress.Completed(book))
         } catch (ce: CancellationException) {
             copiedFile?.let { bookFileStorage.deleteBookFile(it.filePath) }
+            extractedCoverPath?.let { bookFileStorage.deleteCoverFile(it) }
             cleanedUpRichArtifacts(normalizedTextFile, usedImagesDir, bookId)
             throw ce
         } catch (t: Throwable) {
             copiedFile?.let { bookFileStorage.deleteBookFile(it.filePath) }
+            extractedCoverPath?.let { bookFileStorage.deleteCoverFile(it) }
             cleanedUpRichArtifacts(normalizedTextFile, usedImagesDir, bookId)
             send(
                 ImportProgress.Failed(

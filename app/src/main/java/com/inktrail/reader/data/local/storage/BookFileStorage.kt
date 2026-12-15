@@ -37,6 +37,8 @@ interface BookFileStorage {
 
     fun saveCoverImageFromUri(bookId: String, uriString: String): String
 
+    fun saveCoverImageFromFile(bookId: String, sourceFile: File): String
+
     fun deleteCoverFile(coverPath: String?): Boolean
 
     /** App-private directory holding extracted EPUB/MOBI images for one book. */
@@ -144,6 +146,16 @@ class AndroidBookFileStorage @Inject constructor(
 
     override fun saveCoverImageFromUri(bookId: String, uriString: String): String {
         val uri = Uri.parse(uriString)
+        return saveCoverFromStream(bookId) { context.contentResolver.openInputStream(uri) }
+    }
+
+    override fun saveCoverImageFromFile(bookId: String, sourceFile: File): String {
+        return saveCoverFromStream(bookId) {
+            if (sourceFile.exists()) FileInputStream(sourceFile) else null
+        }
+    }
+
+    private fun saveCoverFromStream(bookId: String, openStream: () -> InputStream?): String {
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
         // Clean up older cover files for this book
         coversDir.listFiles()?.forEach { existing ->
@@ -154,7 +166,7 @@ class AndroidBookFileStorage @Inject constructor(
         val targetFile = File(coversDir, "${bookId}_${System.currentTimeMillis()}.jpg")
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
+        openStream()?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
         } ?: throw IOException("无法读取所选封面图片")
 
@@ -165,7 +177,7 @@ class AndroidBookFileStorage @Inject constructor(
         }
 
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+        val bitmap = openStream()?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         } ?: throw IOException("无法解码所选封面图片")
 

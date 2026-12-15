@@ -19,7 +19,9 @@ data class ExtractedChapter(
 data class ExtractedBook(
     val chapters: List<ExtractedChapter>,
     /** Extracted image files keyed by the sanitized file name referenced from text. */
-    val images: Map<String, File>
+    val images: Map<String, File>,
+    /** Optional cover image file extracted from container metadata or first illustration. */
+    val coverImageFile: File? = null
 )
 
 /**
@@ -88,7 +90,22 @@ class EpubExtractor {
             if (chapters.isEmpty()) {
                 throw InvalidRichBookException("EPUB 中未解析到任何正文内容")
             }
-            return ExtractedBook(chapters = chapters, images = images)
+
+            val coverFile = extractCoverImage(
+                opf = opfContent,
+                manifest = manifest,
+                opfDir = opfDir,
+                entriesByName = entriesByName,
+                zip = zip,
+                imageOutputDir = imageOutputDir,
+                images = images
+            ) ?: images.values.firstOrNull()
+
+            return ExtractedBook(
+                chapters = chapters,
+                images = images,
+                coverImageFile = coverFile
+            )
         }
     }
 
@@ -126,6 +143,55 @@ class EpubExtractor {
         val m = Regex("""<dc:title[^>]*>(.*?)</dc:title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             .find(opf) ?: return null
         return unescapeHtml(m.groupValues[1]).trim().ifBlank { null }
+    }
+
+    private fun extractCoverImage(
+        opf: String,
+        manifest: Map<String, String>,
+        opfDir: String,
+        entriesByName: Map<String, ZipEntry>,
+        zip: ZipFile,
+        imageOutputDir: File,
+        images: Map<String, File>
+    ): File? {
+        val coverHref = findCoverHrefInOpf(opf, manifest) ?: return null
+        val entryPath = resolveRelative(opfDir, coverHref)
+        val entry = entriesByName[normalizePath(entryPath)] ?: return null
+        val bytes = readEntry(zip, entry)
+        if (bytes.isEmpty()) return null
+
+        val fileName = InlineImageMarker.sanitizeFileName(coverHref, fallbackIndex = 0)
+        images[fileName]?.takeIf { it.exists() }?.let { return it }
+
+        val target = File(imageOutputDir, "cover_$fileName")
+        runCatching { target.writeBytes(bytes) }
+        return target.takeIf { it.exists() }
+    }
+
+    private fun findCoverHrefInOpf(opf: String, manifest: Map<String, String>): String? {
+        val itemRegex = Regex("""<item\b[^>]*>""", RegexOption.IGNORE_CASE)
+        // 1. EPUB 3: <item ... properties="cover-image" href="..." />
+        itemRegex.findAll(opf).forEach { match ->
+            val props = attrOf(match.value, "properties") ?: return@forEach
+            if (props.split(Regex("""\s+""")).any { it.equals("cover-image", ignoreCase = true) }) {
+                attrOf(match.value, "href")?.let { return it }
+            }
+        }
+        // 2. EPUB 2: <meta name="cover" content="cover-id" />
+        val metaRegex = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE)
+        metaRegex.findAll(opf).forEach { match ->
+            if (attrOf(match.value, "name").equals("cover", ignoreCase = true)) {
+                val coverId = attrOf(match.value, "content")
+                if (coverId != null) {
+                    manifest[coverId]?.let { return it }
+                }
+            }
+        }
+        // 3. Fallback: manifest image item with "cover" in id or href
+        return manifest.entries.firstOrNull { (id, href) ->
+            val isImage = href.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
+            isImage && (id.contains("cover", ignoreCase = true) || href.contains("cover", ignoreCase = true))
+        }?.value
     }
 
     private fun attrOf(tag: String, name: String): String? {
@@ -336,3 +402,5 @@ class EpubExtractor {
 }
 
 class InvalidRichBookException(message: String) : Exception(message)
+
+private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")

@@ -134,7 +134,11 @@ class MobiExtractor {
         if (chapters.isEmpty()) {
             throw InvalidRichBookException("MOBI 中未解析到正文内容")
         }
-        return ExtractedBook(chapters = chapters, images = images)
+        return ExtractedBook(
+            chapters = chapters,
+            images = images,
+            coverImageFile = images.values.firstOrNull()
+        )
     }
 
     /** Rewrites <img recindex="N"> into inline image placeholder lines. */
