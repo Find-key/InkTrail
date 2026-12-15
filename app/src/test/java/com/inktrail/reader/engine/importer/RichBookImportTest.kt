@@ -657,5 +657,64 @@ class ImagePaintMeasureConsistencyTest {
             used <= pageHeight
         )
     }
+
+    @Test
+    fun `tall illustration gets its own standalone page`() {
+        val columnWidth = 700
+        val pageHeight = 1200f
+        // 700x900 -> 900px tall (75% of 1200px >= 55% threshold)
+        val tallMarker = InlineImageMarker.decodeMarker(
+            InlineImageMarker.encode("illus.png", 700, 900)
+        )!!
+
+        // When preceded by text, break before the illustration.
+        val afterText = com.inktrail.reader.ui.reader.ComposeTextMeasureCallback.planImageBlock(
+            marker = tallMarker,
+            usedHeight = 100f,
+            maxHeight = pageHeight,
+            contentWidth = columnWidth,
+            spacingAfter = 14f
+        )
+        assertEquals(
+            com.inktrail.reader.ui.reader.ComposeTextMeasureCallback.ImageBlockPlan.Break,
+            afterText
+        )
+
+        // When at the start of a page, occupy the page alone without trailing text.
+        val alone = com.inktrail.reader.ui.reader.ComposeTextMeasureCallback.planImageBlock(
+            marker = tallMarker,
+            usedHeight = 0f,
+            maxHeight = pageHeight,
+            contentWidth = columnWidth,
+            spacingAfter = 14f
+        )
+        assertEquals(
+            com.inktrail.reader.ui.reader.ComposeTextMeasureCallback.ImageBlockPlan.OversizedFirstBlock,
+            alone
+        )
+    }
+
+    @Test
+    fun `text cleaner preserves inline image markers when indent normalization is enabled`() {
+        val cleaner = com.inktrail.reader.engine.cleaner.TextCleaner()
+        val marker = InlineImageMarker.encode("插图1.jpg", 1081, 1600)
+        val raw = "第一段没有句号结尾\n$marker\n第二段正文"
+        val cleaned = cleaner.clean(
+            raw,
+            com.inktrail.reader.engine.cleaner.TextCleanerOptions(
+                enabled = true,
+                mergeBlankLines = true,
+                fixHardLineBreaks = true,
+                addCjkSpacing = true,
+                normalizeParagraphIndent = true
+            )
+        )
+        val lines = cleaned.split('\n')
+        assertEquals(3, lines.size)
+        assertEquals("\u3000\u3000第一段没有句号结尾", lines[0])
+        assertEquals(marker, lines[1])
+        assertTrue(lines[1].startsWith(InlineImageMarker.START))
+        assertEquals("\u3000\u3000第二段正文", lines[2])
+    }
 }
 

@@ -117,8 +117,10 @@ class Paginator {
 
     /** End index (exclusive, before the newline) of the placeholder line beginning at [start], or -1. */
     private fun placeholderLineEndAt(text: String, start: Int): Int {
-        if (start >= text.length || text[start] != InlineImageMarker.START) return -1
+        if (start >= text.length) return -1
         val lineEnd = text.indexOf('\n', startIndex = start).let { if (it < 0) text.length else it }
+        val markerIdx = text.indexOf(InlineImageMarker.START, startIndex = start)
+        if (markerIdx !in start until lineEnd) return -1
         val line = text.substring(start, lineEnd)
         return if (InlineImageMarker.decodeMarker(line) != null) lineEnd else -1
     }

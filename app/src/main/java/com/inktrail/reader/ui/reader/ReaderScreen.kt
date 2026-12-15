@@ -472,14 +472,13 @@ fun ReaderScreen(
                 .displayCutoutPadding()
                 .navigationBarsPadding()
         ) {
-            val marginPx = with(density) { prefs.horizontalMarginDp.dp.toPx() }
-            val verticalPadPx = with(density) { 4.dp.toPx() }
-            val paginationSafetyPx = with(density) { 10.dp.toPx() }
-            val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.toPx() }
-            val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.toPx() }
-            val widthPx = (with(density) { maxWidth.toPx() } - marginPx * 2f).roundToInt().coerceAtLeast(1)
-            val heightPx = (with(density) { maxHeight.toPx() } - headerHeightPx - footerHeightPx - verticalPadPx * 2f - paginationSafetyPx)
-                .roundToInt()
+            val marginPx = with(density) { prefs.horizontalMarginDp.dp.roundToPx() }
+            val verticalPadPx = with(density) { 4.dp.roundToPx() }
+            val paginationSafetyPx = with(density) { 16.dp.roundToPx() }
+            val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.roundToPx() }
+            val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.roundToPx() }
+            val widthPx = (constraints.maxWidth - marginPx * 2).coerceAtLeast(1)
+            val heightPx = (constraints.maxHeight - headerHeightPx - footerHeightPx - verticalPadPx * 2 - paginationSafetyPx)
                 .coerceAtLeast(1)
 
             val spec = remember(
@@ -1668,7 +1667,11 @@ private fun ReaderPageCanvas(
                             columnHeightPx = size.height
                         }
                 ) {
-                    Column(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                    val isStandaloneImagePage = paragraphs.size == 1 && paragraphs[0].isImage
+                    Column(
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                        verticalArrangement = if (isStandaloneImagePage) Arrangement.Center else Arrangement.Top
+                    ) {
                         paragraphs.forEachIndexed { idx, para ->
                         if (para.isBlankLine) {
                             Spacer(modifier = Modifier.height(blankLineHeightDp))

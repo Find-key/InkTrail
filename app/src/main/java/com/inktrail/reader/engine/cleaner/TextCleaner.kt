@@ -1,5 +1,7 @@
 package com.inktrail.reader.engine.cleaner
 
+import com.inktrail.reader.engine.importer.InlineImageMarker
+
 /**
  * Configuration options for text layout cleaning.
  * When [enabled] is false, [TextCleaner.clean] returns the raw text verbatim.
@@ -75,7 +77,8 @@ class TextCleaner {
         if (hasLeadingIndent(nextLine)) return false
 
         val nextTrimmed = nextLine.trimStart()
-        // Do not merge headings, dividers, dialogue openings, or list bullets.
+        // Do not merge headings, dividers, image markers, dialogue openings, or list bullets.
+        if (InlineImageMarker.isMarker(currentTrimmed) || InlineImageMarker.isMarker(nextTrimmed)) return false
         if (isHeadingOrDivider(currentTrimmed) || isHeadingOrDivider(nextTrimmed)) return false
         if (startsNewParagraphConstruct(nextTrimmed)) return false
 
@@ -124,6 +127,16 @@ class TextCleaner {
     }
 
     private fun insertCjkLatinSpacing(text: String): String {
+        if (text.length < 2) return text
+        if (InlineImageMarker.containsMarker(text)) {
+            return text.split('\n').joinToString("\n") { line ->
+                if (InlineImageMarker.isMarker(line)) line else insertCjkLatinSpacingPlain(line)
+            }
+        }
+        return insertCjkLatinSpacingPlain(text)
+    }
+
+    private fun insertCjkLatinSpacingPlain(text: String): String {
         if (text.length < 2) return text
         val sb = StringBuilder(text.length + text.length / 16)
         // Inline emphasis sentinels are zero-width metadata; skip them when deciding whether a
@@ -174,7 +187,7 @@ class TextCleaner {
                 ""
             } else {
                 val stripped = line.trimStart { it == ' ' || it == '\t' || it == '\u3000' }
-                if (isHeadingOrDivider(stripped)) {
+                if (isHeadingOrDivider(stripped) || InlineImageMarker.isMarker(stripped)) {
                     stripped
                 } else {
                     "\u3000\u3000$stripped"

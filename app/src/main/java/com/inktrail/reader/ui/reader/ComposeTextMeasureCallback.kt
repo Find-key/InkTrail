@@ -110,7 +110,8 @@ class ComposeTextMeasureCallback(
             val nextPosAfterNewline = if (newlineIdx >= 0) newlineIdx + 1 else text.length
 
             // Block image placeholder occupies one line whose height follows the image ratio.
-            if (pos < paraEnd && text[pos] == InlineImageMarker.START) {
+            val markerStartIdx = if (pos < paraEnd) text.indexOf(InlineImageMarker.START, startIndex = pos) else -1
+            if (markerStartIdx in pos until paraEnd) {
                 val line = text.substring(pos, paraEnd)
                 val marker = InlineImageMarker.decodeMarker(line)
                 if (marker != null) {
@@ -209,6 +210,12 @@ class ComposeTextMeasureCallback(
         const val DEFAULT_IMAGE_ASPECT_RATIO = 0.66f
 
         /**
+         * Images taller than this fraction of the viewport height are placed on their own
+         * standalone page instead of being squeezed between lines of body text.
+         */
+        const val STANDALONE_IMAGE_HEIGHT_FRACTION = 0.55f
+
+        /**
          * Pure height accounting for a block image so the page never overflows. Extracted from
          * [measurePageEnd] so the budget logic is unit-testable without a real [TextMeasurer].
          */
@@ -245,6 +252,9 @@ class ComposeTextMeasureCallback(
                 fallbackRatio = fallbackRatio,
                 minHeight = minHeight
             )
+            if (naturalHeight >= maxHeight * STANDALONE_IMAGE_HEIGHT_FRACTION) {
+                return if (usedHeight > 0f) ImageBlockPlan.Break else ImageBlockPlan.OversizedFirstBlock
+            }
             val remaining = maxHeight - usedHeight
 
             if (naturalHeight + spacingAfter <= remaining) {
