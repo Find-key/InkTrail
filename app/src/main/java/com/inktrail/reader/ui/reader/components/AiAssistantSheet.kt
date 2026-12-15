@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.MenuBook
@@ -814,6 +816,8 @@ fun TermExplanationSheet(
     isLoading: Boolean,
     result: TermExplanationResult?,
     error: String?,
+    isSaved: Boolean,
+    onSaveToNotes: () -> Unit,
     onRetry: () -> Unit,
     onJumpToReference: (TermReference) -> Unit,
     onDismiss: () -> Unit
@@ -937,6 +941,50 @@ fun TermExplanationSheet(
                         )
                     }
                     result != null -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "来源：${result.sourceLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.secondaryText
+                            )
+                            val saveShape = RoundedCornerShape(10.dp)
+                            Row(
+                                modifier = Modifier
+                                    .clip(saveShape)
+                                    .background(
+                                        if (isSaved) palette.accent.copy(alpha = 0.14f)
+                                        else palette.cardAlt.copy(alpha = 0.6f)
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isSaved) palette.accent else palette.divider,
+                                        shape = saveShape
+                                    )
+                                    .clickable(enabled = !isSaved, onClick = onSaveToNotes)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    contentDescription = null,
+                                    tint = if (isSaved) palette.accent else palette.primaryText,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isSaved) "已收藏到笔记" else "收藏解释",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSaved) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isSaved) palette.accent else palette.primaryText
+                                )
+                            }
+                        }
+
                         SummarySectionCard(
                             title = "名词解释（${result.sourceLabel}）",
                             palette = palette

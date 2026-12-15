@@ -76,6 +76,7 @@ data class ReaderUiState(
     val isExplainingTerm: Boolean = false,
     val termExplanationResult: TermExplanationResult? = null,
     val termExplanationError: String? = null,
+    val isTermExplanationSaved: Boolean = false,
     val sessionReadingSeconds: Long = 0L,
     val isLoading: Boolean = true,
     val isMenuVisible: Boolean = false,

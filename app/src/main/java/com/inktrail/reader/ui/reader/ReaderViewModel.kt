@@ -337,7 +337,8 @@ class ReaderViewModel @Inject constructor(
                 termQuery = term,
                 isExplainingTerm = true,
                 termExplanationResult = null,
-                termExplanationError = null
+                termExplanationError = null,
+                isTermExplanationSaved = false
             )
         }
         termExplainJob = viewModelScope.launch {
@@ -376,6 +377,39 @@ class ReaderViewModel @Inject constructor(
             targetCharOffset = ref.charOffset,
             recordReturnAnchor = true
         )
+    }
+
+    fun saveTermExplanationToNotes() {
+        val sel = lastTermSelection ?: return
+        val result = _uiState.value.termExplanationResult ?: return
+        val noteContent = buildString {
+            append("【AI 释义 · ${result.sourceLabel}】\n")
+            append(result.explanation)
+            if (result.references.isNotEmpty()) {
+                append("\n\n前文引用：\n")
+                result.references.take(3).forEach { ref ->
+                    append("· [${ref.chapterTitle}] ${ref.quote}\n")
+                }
+            }
+        }.trim()
+
+        viewModelScope.launch {
+            manageAnnotationUseCase.addOrMergeHighlight(
+                bookId = bookId,
+                chapterIndex = sel.chapterIndex,
+                startOffset = sel.startOffset,
+                endOffset = sel.endOffset,
+                selectedText = sel.selectedText,
+                colorHex = AI_EXPLANATION_HIGHLIGHT_COLOR,
+                noteContent = noteContent
+            )
+            _uiState.update {
+                it.copy(
+                    isTermExplanationSaved = true,
+                    statusMessage = "已收藏 AI 解释到笔记"
+                )
+            }
+        }
     }
 
     fun generatePlotSummary() {
@@ -1112,6 +1146,7 @@ class ReaderViewModel @Inject constructor(
 
     companion object {
         private const val OVERSIZED_LINE_CHAR_THRESHOLD = 4000
+        private const val AI_EXPLANATION_HIGHLIGHT_COLOR = 0xFF93C5FDL
         private val SENTENCE_BOUNDARY_CHARS = setOf('。', '！', '？', '；', '\n', '.', '!', '?', ';')
         private val CLAUSE_BOUNDARY_CHARS = setOf('，', ',', '、', '：', ':', '”', '」')
 
