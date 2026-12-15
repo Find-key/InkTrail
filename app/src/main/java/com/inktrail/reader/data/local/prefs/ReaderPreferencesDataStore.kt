@@ -92,7 +92,13 @@ class ReaderPreferencesDataStore @Inject constructor(
                         0L
                     }
                 },
-                chineseConversionMode = ChineseConversionMode.fromName(prefs[Keys.CHINESE_CONVERSION_MODE])
+                chineseConversionMode = ChineseConversionMode.fromName(prefs[Keys.CHINESE_CONVERSION_MODE]),
+                focusLineSensitivity = (prefs[Keys.FOCUS_LINE_SENSITIVITY]
+                    ?: ReaderPreferences.DEFAULT_FOCUS_LINE_SENSITIVITY)
+                    .coerceIn(
+                        ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY,
+                        ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY
+                    )
             )
         }
 
@@ -233,6 +239,14 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.CHINESE_CONVERSION_MODE] = mode.name }
     }
 
+    override suspend fun updateFocusLineSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(
+            ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY,
+            ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY
+        )
+        dataStore.edit { it[Keys.FOCUS_LINE_SENSITIVITY] = clamped }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -262,5 +276,6 @@ class ReaderPreferencesDataStore @Inject constructor(
         val TODAY_READING_SECONDS = longPreferencesKey("today_reading_seconds")
         val TODAY_READING_DATE = stringPreferencesKey("today_reading_date")
         val CHINESE_CONVERSION_MODE = stringPreferencesKey("chinese_conversion_mode")
+        val FOCUS_LINE_SENSITIVITY = floatPreferencesKey("focus_line_sensitivity")
     }
 }

@@ -56,7 +56,8 @@ data class ReaderPreferences(
     val llmModel: String = DEFAULT_LLM_MODEL,
     val totalReadingSeconds: Long = 0L,
     val todayReadingSeconds: Long = 0L,
-    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE,
+    val focusLineSensitivity: Float = DEFAULT_FOCUS_LINE_SENSITIVITY
 ) {
     val isLlmConfigured: Boolean
         get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()
@@ -95,5 +96,9 @@ data class ReaderPreferences(
 
         const val DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1"
         const val DEFAULT_LLM_MODEL = "gpt-4o-mini"
+
+        const val DEFAULT_FOCUS_LINE_SENSITIVITY = 1.0f
+        const val MIN_FOCUS_LINE_SENSITIVITY = 0.5f
+        const val MAX_FOCUS_LINE_SENSITIVITY = 2.5f
     }
 }

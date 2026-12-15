@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -111,8 +112,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -289,6 +293,7 @@ fun ReaderRoute(
         onUpdateNormalizeParagraphIndent = viewModel::updateNormalizeParagraphIndent,
         onUpdateChineseConversionMode = viewModel::updateChineseConversionMode,
         onUpdateFocusLineMode = viewModel::updateFocusLineMode,
+        onUpdateFocusLineSensitivity = viewModel::updateFocusLineSensitivity,
         onUpdateEinkMode = viewModel::updateEinkMode,
         onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
         onDismissOversizedLineWarning = viewModel::dismissOversizedLineWarning,
@@ -360,6 +365,7 @@ fun ReaderScreen(
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
     onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
+    onUpdateFocusLineSensitivity: (Float) -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismissOversizedLineWarning: () -> Unit,
@@ -597,6 +603,7 @@ fun ReaderScreen(
                     paragraphSpacingDp = prefs.paragraphSpacingDp.dp,
                     blankLineHeightDp = blankLineHeightDp,
                     focusLineMode = prefs.focusLineMode,
+                    focusLineSensitivity = prefs.focusLineSensitivity,
                     pageTurnMode = if (palette.isEink) PageTurnMode.NONE else prefs.pageTurnMode,
                     volumeKeyPageTurn = prefs.volumeKeyPageTurn,
                     onUserScrollStateChanged = onUserScrollStateChanged,
@@ -831,6 +838,7 @@ fun ReaderScreen(
             onUpdateNormalizeParagraphIndent = onUpdateNormalizeParagraphIndent,
             onUpdateChineseConversionMode = onUpdateChineseConversionMode,
             onUpdateFocusLineMode = onUpdateFocusLineMode,
+            onUpdateFocusLineSensitivity = onUpdateFocusLineSensitivity,
             onUpdateEinkMode = onUpdateEinkMode,
             onUpdateUseDynamicColor = onUpdateUseDynamicColor,
             onDismiss = onClosePanel
@@ -986,6 +994,7 @@ private fun ReaderPageTurner(
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
+    focusLineSensitivity: Float,
     pageTurnMode: PageTurnMode,
     volumeKeyPageTurn: Boolean,
     onUserScrollStateChanged: (Boolean) -> Unit,
@@ -1132,6 +1141,7 @@ private fun ReaderPageTurner(
                 paragraphSpacingDp = paragraphSpacingDp,
                 blankLineHeightDp = blankLineHeightDp,
                 focusLineMode = focusLineMode,
+                focusLineSensitivity = focusLineSensitivity,
                 chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
                 pendingSelection = if (isActive) {
                     uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
@@ -1259,6 +1269,7 @@ private fun ReaderPageTurner(
                 paragraphSpacingDp = paragraphSpacingDp,
                 blankLineHeightDp = blankLineHeightDp,
                 focusLineMode = focusLineMode,
+                focusLineSensitivity = focusLineSensitivity,
                 chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
                 pendingSelection = if (active) {
                     uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
@@ -1461,6 +1472,7 @@ private fun ReaderPageCanvas(
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
+    focusLineSensitivity: Float,
     chapterHighlights: List<HighlightRange>,
     pendingSelection: TextSelectionState?,
     showFocusStepper: Boolean,
@@ -1920,27 +1932,35 @@ private fun ReaderPageCanvas(
                 )
 
                 if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
-                    FocusLineStepper(
+                    FocusLineDial(
                         currentLineIndex = safeFocusedLineIdx,
                         totalLines = pageLines.size,
+                        sensitivity = focusLineSensitivity,
                         palette = palette,
-                        onPrevious = {
-                            if (safeFocusedLineIdx > 0) {
-                                focusedLineIndex = safeFocusedLineIdx - 1
-                            } else if (pageIndexInPager > 0) {
-                                onAnimateToPage(pageIndexInPager - 1)
-                            }
-                        },
-                        onNext = {
-                            if (safeFocusedLineIdx + 1 < pageLines.size) {
-                                focusedLineIndex = safeFocusedLineIdx + 1
-                            } else if (pageIndexInPager + 1 < totalPagerCount) {
-                                onAnimateToPage(pageIndexInPager + 1)
+                        onStepLines = { delta ->
+                            if (delta > 0) {
+                                val next = safeFocusedLineIdx + delta
+                                if (next < pageLines.size) {
+                                    focusedLineIndex = next
+                                } else if (pageIndexInPager + 1 < totalPagerCount) {
+                                    onAnimateToPage(pageIndexInPager + 1)
+                                } else {
+                                    focusedLineIndex = pageLines.lastIndex
+                                }
+                            } else if (delta < 0) {
+                                val prev = safeFocusedLineIdx + delta
+                                if (prev >= 0) {
+                                    focusedLineIndex = prev
+                                } else if (pageIndexInPager > 0) {
+                                    onAnimateToPage(pageIndexInPager - 1)
+                                } else {
+                                    focusedLineIndex = 0
+                                }
                             }
                         },
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset { IntOffset(0, -stepperOverlapPx) }
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 10.dp)
                     )
                 }
             }
@@ -1949,53 +1969,111 @@ private fun ReaderPageCanvas(
 }
 
 @Composable
-private fun FocusLineStepper(
+private fun FocusLineDial(
     currentLineIndex: Int,
     totalLines: Int,
+    sensitivity: Float,
     palette: ReaderPalette,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onStepLines: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = palette.surface,
-        shape = RoundedCornerShape(20.dp),
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+    val haptic = LocalHapticFeedback.current
+    val tracker = remember { FocusDialTracker(sensitivity) }
+    tracker.setSensitivity(sensitivity)
+    var pointerAngleRad by remember { mutableStateOf<Float?>(null) }
+    val latestOnStep by rememberUpdatedState(onStepLines)
+
+    Box(
         modifier = modifier
+            .size(86.dp)
+            .clip(CircleShape)
+            .background(palette.surface.copy(alpha = if (palette.isEink) 1f else 0.94f))
+            .border(1.2.dp, palette.divider, CircleShape)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        tracker.reset()
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val dx = offset.x - cx
+                        val dy = offset.y - cy
+                        tracker.onPointerAngle(dx, dy)
+                        if (dx * dx + dy * dy >= 64f) {
+                            pointerAngleRad = kotlin.math.atan2(dy, dx)
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val dx = change.position.x - cx
+                        val dy = change.position.y - cy
+                        if (dx * dx + dy * dy >= 64f) {
+                            pointerAngleRad = kotlin.math.atan2(dy, dx)
+                        }
+                        val steps = tracker.onPointerAngle(dx, dy)
+                        if (steps != 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnStep(steps)
+                        }
+                    },
+                    onDragEnd = {
+                        tracker.reset()
+                        pointerAngleRad = null
+                    },
+                    onDragCancel = {
+                        tracker.reset()
+                        pointerAngleRad = null
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onPrevious,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "上一行",
-                    tint = palette.primaryText,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Text(
-                text = "焦点行 ${currentLineIndex + 1}/$totalLines",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.secondaryText,
-                modifier = Modifier.padding(horizontal = 6.dp)
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+            val radius = size.minDimension / 2f - 4.dp.toPx()
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                color = palette.divider.copy(alpha = 0.6f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 2.dp.toPx())
             )
-            IconButton(
-                onClick = onNext,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "下一行",
-                    tint = palette.primaryText,
-                    modifier = Modifier.size(20.dp)
+            // Subtle 8 dial tick marks
+            for (i in 0 until 8) {
+                val rad = Math.toRadians(i * 45.0).toFloat()
+                val inner = radius - 3.dp.toPx()
+                val outer = radius + 2.dp.toPx()
+                drawLine(
+                    color = palette.secondaryText.copy(alpha = 0.45f),
+                    start = Offset(center.x + inner * kotlin.math.cos(rad), center.y + inner * kotlin.math.sin(rad)),
+                    end = Offset(center.x + outer * kotlin.math.cos(rad), center.y + outer * kotlin.math.sin(rad)),
+                    strokeWidth = 1.2.dp.toPx()
                 )
             }
+            val angle = pointerAngleRad
+            if (angle != null) {
+                val knobPos = Offset(
+                    x = center.x + radius * kotlin.math.cos(angle),
+                    y = center.y + radius * kotlin.math.sin(angle)
+                )
+                drawCircle(
+                    color = palette.accent,
+                    radius = 5.dp.toPx(),
+                    center = knobPos
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "${currentLineIndex + 1}/$totalLines",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = palette.primaryText
+            )
+            Text(
+                text = "画圈",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = palette.secondaryText
+            )
         }
     }
 }

@@ -61,4 +61,6 @@ interface ReaderPreferencesRepository {
     suspend fun addReadingTime(deltaSeconds: Long)
 
     suspend fun updateChineseConversionMode(mode: ChineseConversionMode)
+
+    suspend fun updateFocusLineSensitivity(sensitivity: Float)
 }

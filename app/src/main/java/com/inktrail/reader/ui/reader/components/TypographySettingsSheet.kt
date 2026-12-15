@@ -96,6 +96,7 @@ fun TypographySettingsSheet(
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
     onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
+    onUpdateFocusLineSensitivity: (Float) -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -400,7 +401,7 @@ fun TypographySettingsSheet(
                                 InkGroupDivider(color = palette.divider, insetStart = 50.dp)
                                 InkSwitchRow(
                                     title = "焦点行高亮（防走神模式）",
-                                    subtitle = "突出当前阅读行并柔化上下文，支持垂直拖动跟读",
+                                    subtitle = "突出当前阅读行并柔化上下文，画圈顺/逆时针切换行",
                                     checked = preferences.focusLineMode,
                                     titleColor = palette.primaryText,
                                     subtitleColor = palette.secondaryText,
@@ -408,6 +409,40 @@ fun TypographySettingsSheet(
                                     surfaceColor = palette.surface,
                                     onCheckedChange = onUpdateFocusLineMode
                                 )
+                                if (preferences.focusLineMode) {
+                                    InkGroupDivider(color = palette.divider, insetStart = 16.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "画圈旋钮灵敏度",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.primaryText
+                                            )
+                                            Text(
+                                                text = String.format(Locale.US, "%.1fx", preferences.focusLineSensitivity),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = palette.accent
+                                            )
+                                        }
+                                        InkSlider(
+                                            value = preferences.focusLineSensitivity,
+                                            onValueChange = onUpdateFocusLineSensitivity,
+                                            valueRange = ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY..ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY,
+                                            steps = 19,
+                                            activeTrackColor = palette.accent,
+                                            inactiveTrackColor = palette.inactiveTrack
+                                        )
+                                    }
+                                }
                                 InkGroupDivider(color = palette.divider, insetStart = 16.dp)
                                 InkSwitchRow(
                                     title = "实体音量键翻页",
