@@ -8,6 +8,8 @@ import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.engine.encoding.CharsetDetector
+import com.inktrail.reader.engine.importer.EpubExtractor
+import com.inktrail.reader.engine.importer.MobiExtractor
 import com.inktrail.reader.engine.splitter.ChapterSplitter
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -65,6 +67,8 @@ class ImportBookUseCaseTest {
             bookRepository = repository,
             charsetDetector = CharsetDetector(),
             chapterSplitter = ChapterSplitter(),
+            epubExtractor = EpubExtractor(),
+            mobiExtractor = MobiExtractor(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler)
         )
 
@@ -98,6 +102,8 @@ class ImportBookUseCaseTest {
             bookRepository = repository,
             charsetDetector = CharsetDetector(),
             chapterSplitter = ChapterSplitter(),
+            epubExtractor = EpubExtractor(),
+            mobiExtractor = MobiExtractor(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler)
         )
 
@@ -129,6 +135,8 @@ class ImportBookUseCaseTest {
             bookRepository = repository,
             charsetDetector = CharsetDetector(),
             chapterSplitter = ChapterSplitter(),
+            epubExtractor = EpubExtractor(),
+            mobiExtractor = MobiExtractor(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler)
         )
 

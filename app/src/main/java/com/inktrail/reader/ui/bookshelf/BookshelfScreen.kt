@@ -146,7 +146,16 @@ fun BookshelfRoute(
     BookshelfScreen(
         uiState = uiState,
         onImportClick = {
-            openDocumentLauncher.launch(arrayOf("text/plain", "text/*"))
+            openDocumentLauncher.launch(
+                arrayOf(
+                    "text/plain",
+                    "text/*",
+                    "application/epub+zip",
+                    "application/x-mobipocket-ebook",
+                    "application/vnd.amazon.ebook",
+                    "application/octet-stream"
+                )
+            )
         },
         onOpenBook = onOpenBook,
         onSelectHomeTab = viewModel::selectHomeTab,

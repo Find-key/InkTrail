@@ -22,6 +22,8 @@ import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
 import com.inktrail.reader.engine.annotation.HighlightIntervalManager
 import com.inktrail.reader.engine.cleaner.TextCleaner
 import com.inktrail.reader.engine.encoding.CharsetDetector
+import com.inktrail.reader.engine.importer.EpubExtractor
+import com.inktrail.reader.engine.importer.MobiExtractor
 import com.inktrail.reader.engine.paginator.Paginator
 import com.inktrail.reader.engine.search.BookSearchEngine
 import com.inktrail.reader.engine.splitter.ChapterSplitter
@@ -86,13 +88,21 @@ object EngineAndStorageModule {
 
     @Provides
     @Singleton
+    fun provideEpubExtractor(): EpubExtractor = EpubExtractor()
+
+    @Provides
+    @Singleton
+    fun provideMobiExtractor(): MobiExtractor = MobiExtractor()
+
+    @Provides
+    @Singleton
     fun provideInkTrailDatabase(
         @ApplicationContext context: Context
     ): InkTrailDatabase = Room.databaseBuilder(
         context,
         InkTrailDatabase::class.java,
         InkTrailDatabase.DATABASE_NAME
-    ).addMigrations(InkTrailDatabase.MIGRATION_1_2).build()
+    ).addMigrations(InkTrailDatabase.MIGRATION_1_2, InkTrailDatabase.MIGRATION_2_3).build()
 
     @Provides
     fun provideBookDao(db: InkTrailDatabase): BookDao = db.bookDao()

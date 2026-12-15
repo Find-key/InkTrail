@@ -1,5 +1,7 @@
 package com.inktrail.reader.engine.paginator
 
+import com.inktrail.reader.engine.importer.InlineImageMarker
+
 /**
  * Represents a single rendered page slice within a chapter.
  * Character offsets form a half-open interval [startCharOffset, endCharOffset) in the chapter text.
@@ -46,6 +48,9 @@ class Paginator {
             } else if (end < text.length && isSplittingSurrogatePair(text, end)) {
                 end = if (end - 1 > start) end - 1 else advanceAtLeastOneCodePoint(text, start)
             }
+            // Never cut in the middle of an inline image placeholder: a broken marker would be
+            // rendered as stray control characters instead of a picture.
+            end = snapOutsidePlaceholder(text, start, end)
 
             pages += PageSlice(
                 pageIndex = pages.size,
@@ -84,11 +89,38 @@ class Paginator {
         return low.coerceIn(0, pages.lastIndex)
     }
 
-    private fun advanceAtLeastOneCodePoint(text: String, start: Int): Int {
-        if (start + 1 < text.length && Character.isHighSurrogate(text[start]) && Character.isLowSurrogate(text[start + 1])) {
+    private fun advanceAtLeastOneCodePoint(text: String, start: Int): Int {        if (start + 1 < text.length && Character.isHighSurrogate(text[start]) && Character.isLowSurrogate(text[start + 1])) {
             return start + 2
         }
         return (start + 1).coerceAtMost(text.length)
+    }
+
+    /**
+     * Keeps image placeholders whole: if [start] begins a placeholder line, that line is emitted
+     * alone; if [end] would cut inside one, the boundary snaps to the line's start (or its end
+     * when snapping back would produce an empty page).
+     */
+    private fun snapOutsidePlaceholder(text: String, start: Int, end: Int): Int {
+        // Page starts exactly at a placeholder line: take the whole line regardless of the
+        // measured boundary, otherwise the marker would be torn apart.
+        val markerLineEnd = placeholderLineEndAt(text, start)
+        if (markerLineEnd > start) return markerLineEnd
+
+        if (end <= start || end >= text.length) return end
+        val lineStart = text.lastIndexOf('\n', startIndex = end - 1).let { if (it < 0) 0 else it + 1 }
+        if (lineStart <= start || lineStart >= end) return end
+        val lineEnd = text.indexOf('\n', startIndex = lineStart).let { if (it < 0) text.length else it }
+        val line = text.substring(lineStart, lineEnd)
+        if (InlineImageMarker.decodeMarker(line) == null) return end
+        return lineStart
+    }
+
+    /** End index (exclusive, before the newline) of the placeholder line beginning at [start], or -1. */
+    private fun placeholderLineEndAt(text: String, start: Int): Int {
+        if (start >= text.length || text[start] != InlineImageMarker.START) return -1
+        val lineEnd = text.indexOf('\n', startIndex = start).let { if (it < 0) text.length else it }
+        val line = text.substring(start, lineEnd)
+        return if (InlineImageMarker.decodeMarker(line) != null) lineEnd else -1
     }
 
     private fun isSplittingSurrogatePair(text: String, splitIndex: Int): Boolean {

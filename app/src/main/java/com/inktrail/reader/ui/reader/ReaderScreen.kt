@@ -3,6 +3,7 @@ package com.inktrail.reader.ui.reader
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -17,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -26,6 +28,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -94,6 +98,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -101,9 +106,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -117,6 +125,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -141,6 +150,7 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.engine.importer.InlineStyleMarker
 import com.inktrail.reader.engine.search.SearchHit
 import com.inktrail.reader.ui.components.InkButtonTier
 import com.inktrail.reader.ui.components.InkSlider
@@ -464,10 +474,11 @@ fun ReaderScreen(
         ) {
             val marginPx = with(density) { prefs.horizontalMarginDp.dp.toPx() }
             val verticalPadPx = with(density) { 4.dp.toPx() }
+            val paginationSafetyPx = with(density) { 10.dp.toPx() }
             val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.toPx() }
             val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.toPx() }
             val widthPx = (with(density) { maxWidth.toPx() } - marginPx * 2f).roundToInt().coerceAtLeast(1)
-            val heightPx = (with(density) { maxHeight.toPx() } - headerHeightPx - footerHeightPx - verticalPadPx * 2f)
+            val heightPx = (with(density) { maxHeight.toPx() } - headerHeightPx - footerHeightPx - verticalPadPx * 2f - paginationSafetyPx)
                 .roundToInt()
                 .coerceAtLeast(1)
 
@@ -500,7 +511,8 @@ fun ReaderScreen(
                     contentWidthPx = spec.contentWidthPx,
                     contentHeightPx = spec.contentHeightPx,
                     paragraphSpacingPx = paragraphSpacingPx,
-                    blankLineHeightPx = blankLineHeightPx
+                    blankLineHeightPx = blankLineHeightPx,
+                    defaultImageAspectRatio = ComposeTextMeasureCallback.DEFAULT_IMAGE_ASPECT_RATIO
                 )
             }
 
@@ -906,6 +918,12 @@ private fun ReaderPageTurner(
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
     val latestOnScrollState by rememberUpdatedState(onUserScrollStateChanged)
     val bookTitle = uiState.book?.title.orEmpty()
+    val imagesDir = remember(uiState.book?.id, uiState.book?.hasInlineImages) {
+        val book = uiState.book
+        if (book?.hasInlineImages == true) {
+            java.io.File(book.filePath).parentFile?.let { java.io.File(it, "${book.id}.images") }
+        } else null
+    }
     val totalChapters = uiState.chapters.size.coerceAtLeast(1)
     val volumeInterceptor = LocalVolumeKeyInterceptor.current
     val canInterceptVolume = volumeKeyPageTurn &&
@@ -998,6 +1016,7 @@ private fun ReaderPageTurner(
             ReaderPageCanvas(
                 pageItem = item,
                 bookTitle = bookTitle,
+                imagesDir = imagesDir,
                 totalChapters = totalChapters,
                 pageIndexInPager = idx,
                 totalPagerCount = pages.size,
@@ -1117,6 +1136,7 @@ private fun ReaderPageTurner(
             ReaderPageCanvas(
                 pageItem = item,
                 bookTitle = bookTitle,
+                imagesDir = imagesDir,
                 totalChapters = totalChapters,
                 pageIndexInPager = idx,
                 totalPagerCount = pages.size,
@@ -1317,6 +1337,7 @@ private fun ReaderPageTurner(
 private fun ReaderPageCanvas(
     pageItem: ReaderPageItem,
     bookTitle: String,
+    imagesDir: java.io.File?,
     totalChapters: Int,
     pageIndexInPager: Int,
     totalPagerCount: Int,
@@ -1345,6 +1366,21 @@ private fun ReaderPageCanvas(
     val paragraphs = remember(pageItem.stableKey) {
         ComposeTextMeasureCallback.splitPageParagraphs(pageItem.slice.text)
     }
+
+    // Image block height must come from the exact same formula the paginator used, evaluated
+    // against the real laid-out column width. Using a runtime-measured body height here (0 on the
+    // first pass) made painted content overflow the page.
+    val canvasDensity = LocalDensity.current
+    var columnWidthPx by remember { mutableIntStateOf(0) }
+    var columnHeightPx by remember { mutableIntStateOf(0) }
+    fun imageBlockHeight(imageAspectRatio: Float?): Dp = with(canvasDensity) {
+        ComposeTextMeasureCallback.imageBlockHeightPx(
+            ratio = imageAspectRatio,
+            contentWidth = columnWidthPx,
+            maxHeight = columnHeightPx.toFloat(),
+            fallbackRatio = ComposeTextMeasureCallback.DEFAULT_IMAGE_ASPECT_RATIO
+        ).toDp()
+    }
     val paragraphLayouts = remember(pageItem.stableKey) { mutableStateMapOf<Int, TextLayoutResult>() }
     val paragraphTopOffsets = remember(pageItem.stableKey) { mutableStateMapOf<Int, Float>() }
     var focusedLineIndex by remember(pageItem.stableKey) { mutableIntStateOf(0) }
@@ -1353,6 +1389,14 @@ private fun ReaderPageCanvas(
     var bodyHeightPx by remember { mutableIntStateOf(0) }
     var rootWindowPos by remember { mutableStateOf(Offset.Zero) }
     var textWindowPos by remember { mutableStateOf(Offset.Zero) }
+
+    // Lift the focus stepper up so it floats over the footer band only. The footer strip is
+    // READER_FOOTER_STRIP_HEIGHT_DP tall and carries no body text, so nudging the pill up by that
+    // amount (minus a small margin) keeps it visually attached to the page without ever covering
+    // the last rendered line of the page.
+    val stepperOverlapPx = with(LocalDensity.current) {
+        (READER_FOOTER_STRIP_HEIGHT_DP / 2).toPx().roundToInt()
+    }
 
     val latestPageIndex by rememberUpdatedState(pageIndexInPager)
     val latestTotalPagerCount by rememberUpdatedState(totalPagerCount)
@@ -1406,8 +1450,8 @@ private fun ReaderPageCanvas(
             x = pos.x.coerceIn(0f, layout.size.width.toFloat().coerceAtLeast(1f)),
             y = localY
         )
-        val localOffset = layout.getOffsetForPosition(localPos).coerceIn(0, para.text.length)
-        return pageItem.slice.startCharOffset + para.startOffsetInSlice + localOffset
+        val localOffset = layout.getOffsetForPosition(localPos).coerceIn(0, para.visibleText.length)
+        return pageItem.slice.startCharOffset + para.startOffsetInSlice + para.visibleToRawOffset(localOffset)
     }
 
     val pageLines = remember(
@@ -1427,8 +1471,12 @@ private fun ReaderPageCanvas(
                         list += PageLineLocation(
                             paragraphIndex = paraIdx,
                             localLineIndex = lineIdx,
-                            startOffsetInPara = layout.getLineStart(lineIdx),
-                            endOffsetInPara = layout.getLineEnd(lineIdx, visibleEnd = true),
+                            // Layout offsets are in visible (marker-free) coordinates; store raw
+                            // paragraph offsets so focus-line styling and clause lookup agree.
+                            startOffsetInPara = para.visibleToRawOffset(layout.getLineStart(lineIdx)),
+                            endOffsetInPara = para.visibleToRawOffset(
+                                layout.getLineEnd(lineIdx, visibleEnd = true)
+                            ),
                             lineTopInParent = paraTop + localTop,
                             lineBottomInParent = paraTop + localBottom,
                             lineTopLocal = localTop,
@@ -1463,10 +1511,12 @@ private fun ReaderPageCanvas(
             if (sel.endOffset <= paraStart || sel.startOffset >= paraEnd) return@forEachIndexed
             val layout = paragraphLayouts[idx] ?: return@forEachIndexed
             val paraTop = paragraphTopOffsets[idx] ?: 0f
-            val localStart = (sel.startOffset - paraStart).coerceIn(0, (para.text.length - 1).coerceAtLeast(0))
-            val localEnd = (sel.endOffset - paraStart - 1).coerceIn(localStart, (para.text.length - 1).coerceAtLeast(0))
-            val startLine = layout.getLineForOffset(localStart)
-            val endLine = layout.getLineForOffset(localEnd)
+            val localStart = para.rawToVisibleOffset((sel.startOffset - paraStart).coerceIn(0, para.text.length))
+            val localEnd = para.rawToVisibleOffset(
+                (sel.endOffset - paraStart - 1).coerceIn(0, (para.text.length - 1).coerceAtLeast(0))
+            )
+            val startLine = layout.getLineForOffset(localStart.coerceAtMost((para.visibleText.length - 1).coerceAtLeast(0)))
+            val endLine = layout.getLineForOffset(localEnd.coerceAtMost((para.visibleText.length - 1).coerceAtLeast(0)))
             minTop = minOf(minTop, paraTop + layout.getLineTop(startLine))
             maxBottom = maxOf(maxBottom, paraTop + layout.getLineBottom(endLine))
         }
@@ -1610,10 +1660,37 @@ private fun ReaderPageCanvas(
                         textWindowPos = coords.positionInWindow()
                     }
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    paragraphs.forEachIndexed { idx, para ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { size ->
+                            columnWidthPx = size.width
+                            columnHeightPx = size.height
+                        }
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                        paragraphs.forEachIndexed { idx, para ->
                         if (para.isBlankLine) {
                             Spacer(modifier = Modifier.height(blankLineHeightDp))
+                        } else if (para.isImage) {
+                            // Height must match ComposeTextMeasureCallback.planImageBlock exactly,
+                            // otherwise pagination and painting disagree and the tail of the page
+                            // is pushed off-screen. Both sides derive it from the column width,
+                            // never from a runtime-measured body height (which is 0 on first pass).
+                            InlineImageBlock(
+                                fileName = para.imageFileName,
+                                imagesDir = imagesDir,
+                                palette = palette,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(imageBlockHeight(para.imageAspectRatio))
+                                    .onGloballyPositioned { coords ->
+                                        paragraphTopOffsets[idx] = coords.positionInParent().y
+                                    }
+                            )
+                            if (idx < paragraphs.lastIndex) {
+                                Spacer(modifier = Modifier.height(paragraphSpacingDp))
+                            }
                         } else {
                             val focusRef = if (focusLineMode && activeFocusRef?.paragraphIndex == idx) {
                                 activeFocusRef
@@ -1653,12 +1730,21 @@ private fun ReaderPageCanvas(
                                             val padX = 6.dp.toPx()
                                             val top = focusRef.lineTopLocal
                                             val height = (focusRef.lineBottomLocal - top).coerceAtLeast(1f)
-                                            drawRoundRect(
-                                                color = palette.focusLineBackground,
-                                                topLeft = Offset(-padX, top),
-                                                size = Size(size.width + padX * 2f, height),
-                                                cornerRadius = CornerRadius(6.dp.toPx())
-                                            )
+                                            // Clip to the paragraph's own bounds so the highlight can never
+                                            // bleed past the last line of the page or into neighbouring strips.
+                                            clipRect(
+                                                left = -padX,
+                                                top = 0f,
+                                                right = size.width + padX,
+                                                bottom = size.height
+                                            ) {
+                                                drawRoundRect(
+                                                    color = palette.focusLineBackground,
+                                                    topLeft = Offset(-padX, top),
+                                                    size = Size(size.width + padX * 2f, height),
+                                                    cornerRadius = CornerRadius(6.dp.toPx())
+                                                )
+                                            }
                                         }
                                     }
                             )
@@ -1666,6 +1752,7 @@ private fun ReaderPageCanvas(
                                 Spacer(modifier = Modifier.height(paragraphSpacingDp))
                             }
                         }
+                    }
                     }
                 }
 
@@ -1697,75 +1784,132 @@ private fun ReaderPageCanvas(
                     )
                 }
 
-                if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
-                    Surface(
-                        color = palette.surface,
-                        shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (safeFocusedLineIdx > 0) {
-                                        focusedLineIndex = safeFocusedLineIdx - 1
-                                    } else if (pageIndexInPager > 0) {
-                                        onAnimateToPage(pageIndexInPager - 1)
-                                    }
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                                    contentDescription = "上一行",
-                                    tint = palette.primaryText,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = "焦点行 ${safeFocusedLineIdx + 1}/${pageLines.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.secondaryText,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (safeFocusedLineIdx + 1 < pageLines.size) {
-                                        focusedLineIndex = safeFocusedLineIdx + 1
-                                    } else if (pageIndexInPager + 1 < totalPagerCount) {
-                                        onAnimateToPage(pageIndexInPager + 1)
-                                    }
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = "下一行",
-                                    tint = palette.primaryText,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
-            ReaderFooterStrip(
-                pageInChapter = pageItem.pageInChapter + 1,
-                totalPagesInChapter = pageItem.totalPagesInChapter,
-                chapterIndex = pageItem.chapterIndex + 1,
-                totalChapters = totalChapters,
-                overallProgressPercent = pageOverallPercent,
-                overallProgressFraction = pageOverallFraction,
-                showBottomProgressLine = showBottomProgressLine,
-                palette = palette,
-                horizontalMarginDp = horizontalMarginDp
+            // The focus-line stepper lives above the footer band rather than inside the paginated
+            // body Box, so it can never cover the last line of the page.
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ReaderFooterStrip(
+                    pageInChapter = pageItem.pageInChapter + 1,
+                    totalPagesInChapter = pageItem.totalPagesInChapter,
+                    chapterIndex = pageItem.chapterIndex + 1,
+                    totalChapters = totalChapters,
+                    overallProgressPercent = pageOverallPercent,
+                    overallProgressFraction = pageOverallFraction,
+                    showBottomProgressLine = showBottomProgressLine,
+                    palette = palette,
+                    horizontalMarginDp = horizontalMarginDp
+                )
+
+                if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
+                    FocusLineStepper(
+                        currentLineIndex = safeFocusedLineIdx,
+                        totalLines = pageLines.size,
+                        palette = palette,
+                        onPrevious = {
+                            if (safeFocusedLineIdx > 0) {
+                                focusedLineIndex = safeFocusedLineIdx - 1
+                            } else if (pageIndexInPager > 0) {
+                                onAnimateToPage(pageIndexInPager - 1)
+                            }
+                        },
+                        onNext = {
+                            if (safeFocusedLineIdx + 1 < pageLines.size) {
+                                focusedLineIndex = safeFocusedLineIdx + 1
+                            } else if (pageIndexInPager + 1 < totalPagerCount) {
+                                onAnimateToPage(pageIndexInPager + 1)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset { IntOffset(0, -stepperOverlapPx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusLineStepper(
+    currentLineIndex: Int,
+    totalLines: Int,
+    palette: ReaderPalette,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 4.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowUp,
+                    contentDescription = "上一行",
+                    tint = palette.primaryText,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = "焦点行 ${currentLineIndex + 1}/$totalLines",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.secondaryText,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "下一行",
+                    tint = palette.primaryText,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineImageBlock(
+    fileName: String?,
+    imagesDir: java.io.File?,
+    palette: ReaderPalette,
+    modifier: Modifier = Modifier
+) {
+    val bitmap = remember(fileName, imagesDir) {
+        if (fileName == null || imagesDir == null) null
+        else runCatching { BitmapFactory.decodeFile(java.io.File(imagesDir, fileName).absolutePath) }.getOrNull()
+    }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = "[插图]",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.secondaryText
             )
         }
     }
@@ -1923,16 +2067,38 @@ private fun buildParagraphAnnotatedString(
     activeRef: PageLineLocation?,
     palette: ReaderPalette
 ): AnnotatedString {
+    // Emphasis sentinels shrink the string; every range below is expressed in raw coordinates and
+    // must be remapped onto the visible (marker-free) text.
+    val parsed = InlineStyleMarker.parse(raw)
+    val visible = parsed.visible
+    val rawToVisible = buildRawToVisibleMap(raw)
+    fun map(offset: Int): Int {
+        val clamped = offset.coerceIn(0, raw.length)
+        return rawToVisible[clamped].coerceIn(0, visible.length)
+    }
+
     val paraChapterEnd = paraChapterStart + raw.length
     val highlightAlpha = if (palette.theme.isDark) 0.36f else 0.52f
 
     return buildAnnotatedString {
-        append(raw)
+        append(visible)
+
+        for (span in parsed.spans) {
+            if (span.end <= span.start) continue
+            addStyle(
+                SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null
+                ),
+                span.start,
+                span.end
+            )
+        }
 
         for (h in chapterHighlights) {
             if (h.endOffset <= paraChapterStart || h.startOffset >= paraChapterEnd) continue
-            val localStart = (h.startOffset - paraChapterStart).coerceIn(0, raw.length)
-            val localEnd = (h.endOffset - paraChapterStart).coerceIn(localStart, raw.length)
+            val localStart = map(h.startOffset - paraChapterStart)
+            val localEnd = map(h.endOffset - paraChapterStart)
             if (localEnd > localStart) {
                 addStyle(
                     SpanStyle(
@@ -1948,8 +2114,8 @@ private fun buildParagraphAnnotatedString(
         if (selectionSpan != null) {
             val (selStart, selEnd) = selectionSpan
             if (selEnd > paraChapterStart && selStart < paraChapterEnd) {
-                val localStart = (selStart - paraChapterStart).coerceIn(0, raw.length)
-                val localEnd = (selEnd - paraChapterStart).coerceIn(localStart, raw.length)
+                val localStart = map(selStart - paraChapterStart)
+                val localEnd = map(selEnd - paraChapterStart)
                 if (localEnd > localStart) {
                     addStyle(
                         SpanStyle(background = palette.accent.copy(alpha = 0.28f)),
@@ -1963,22 +2129,41 @@ private fun buildParagraphAnnotatedString(
         if (focusLineMode) {
             val dimmedColor = palette.primaryText.copy(alpha = 0.35f)
             if (activeRef == null) {
-                addStyle(SpanStyle(color = dimmedColor), 0, raw.length)
+                addStyle(SpanStyle(color = dimmedColor), 0, visible.length)
             } else {
-                val start = activeRef.startOffsetInPara.coerceIn(0, raw.length)
-                val end = activeRef.endOffsetInPara.coerceIn(start, raw.length)
+                val start = map(activeRef.startOffsetInPara)
+                val end = map(activeRef.endOffsetInPara)
                 if (start > 0) {
                     addStyle(SpanStyle(color = dimmedColor), 0, start)
                 }
                 if (end > start) {
                     addStyle(SpanStyle(color = palette.primaryText), start, end)
                 }
-                if (end < raw.length) {
-                    addStyle(SpanStyle(color = dimmedColor), end, raw.length)
+                if (end < visible.length) {
+                    addStyle(SpanStyle(color = dimmedColor), end, visible.length)
                 }
             }
         }
     }
+}
+
+/** Maps every raw index [0, raw.length] to the visible index after removing emphasis markers. */
+private fun buildRawToVisibleMap(raw: String): IntArray {
+    val map = IntArray(raw.length + 1)
+    var visible = 0
+    var i = 0
+    while (i < raw.length) {
+        map[i] = visible
+        if (raw[i] == InlineStyleMarker.ESCAPE && i + 1 < raw.length) {
+            map[i + 1] = visible
+            i += 2
+            continue
+        }
+        visible++
+        i++
+    }
+    map[raw.length] = visible
+    return map
 }
 
 @Composable

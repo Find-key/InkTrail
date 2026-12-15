@@ -126,20 +126,46 @@ class TextCleaner {
     private fun insertCjkLatinSpacing(text: String): String {
         if (text.length < 2) return text
         val sb = StringBuilder(text.length + text.length / 16)
-        for (i in text.indices) {
+        // Inline emphasis sentinels are zero-width metadata; skip them when deciding whether a
+        // space is needed, otherwise styles would silently inject spaces into the prose.
+        var pendingSentinels = StringBuilder()
+        var lastVisible: Char? = null
+        var i = 0
+        while (i < text.length) {
             val curr = text[i]
-            if (i > 0) {
-                val prev = text[i - 1]
+            if (isInlineSentinel(curr)) {
+                // Consume the sentinel together with its one-char tag (e.g. "\u0001B").
+                pendingSentinels.append(curr)
+                if (i + 1 < text.length) {
+                    pendingSentinels.append(text[i + 1])
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            val prev = lastVisible
+            if (prev != null) {
                 if ((isCjkIdeographOrKana(prev) && isLatinOrDigit(curr)) ||
                     (isLatinOrDigit(prev) && isCjkIdeographOrKana(curr))
                 ) {
                     sb.append(' ')
                 }
             }
+            if (pendingSentinels.isNotEmpty()) {
+                sb.append(pendingSentinels)
+                pendingSentinels = StringBuilder()
+            }
             sb.append(curr)
+            lastVisible = curr
+            i++
         }
+        sb.append(pendingSentinels)
         return sb.toString()
     }
+
+    /** Zero-width inline markers (emphasis) that must not influence spacing/indent decisions. */
+    private fun isInlineSentinel(ch: Char): Boolean = ch == '\u0001' 
 
     private fun applyParagraphIndent(text: String): String {
         val lines = text.split('\n')

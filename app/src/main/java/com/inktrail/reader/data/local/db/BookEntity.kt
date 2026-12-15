@@ -3,6 +3,7 @@ package com.inktrail.reader.data.local.db
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.inktrail.reader.domain.model.Book
+import com.inktrail.reader.domain.model.BookFormat
 
 @Entity(tableName = "books")
 data class BookEntity(
@@ -17,7 +18,9 @@ data class BookEntity(
     val currentCharOffset: Int,
     val lastReadAt: Long,
     val createdAt: Long,
-    val coverPath: String? = null
+    val coverPath: String? = null,
+    val format: String = "TXT",
+    val hasInlineImages: Boolean = false
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -31,7 +34,9 @@ fun BookEntity.toDomain(): Book = Book(
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
     createdAt = createdAt,
-    coverPath = coverPath
+    coverPath = coverPath,
+    format = runCatching { BookFormat.valueOf(format) }.getOrDefault(BookFormat.TXT),
+    hasInlineImages = hasInlineImages
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -45,5 +50,7 @@ fun Book.toEntity(): BookEntity = BookEntity(
     currentCharOffset = currentCharOffset,
     lastReadAt = lastReadAt,
     createdAt = createdAt,
-    coverPath = coverPath
+    coverPath = coverPath,
+    format = format.name,
+    hasInlineImages = hasInlineImages
 )
