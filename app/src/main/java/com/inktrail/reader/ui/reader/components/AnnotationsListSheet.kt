@@ -1,6 +1,8 @@
 package com.inktrail.reader.ui.reader.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -90,8 +92,8 @@ fun AnnotationsListSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut()
         ) {
             Box(
                 modifier = Modifier
@@ -107,8 +109,8 @@ fun AnnotationsListSheet(
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = if (palette.isEink) EnterTransition.None else fadeIn() + slideInVertically { it },
+            exit = if (palette.isEink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)

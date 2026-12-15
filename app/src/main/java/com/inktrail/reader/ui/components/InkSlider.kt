@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.inktrail.reader.ui.theme.LocalInkDesignTokens
 import kotlin.math.roundToInt
 
 /**
@@ -53,8 +54,13 @@ fun InkSlider(
     val latestRange by rememberUpdatedState(valueRange)
     val latestSteps by rememberUpdatedState(steps)
 
+    val isEink = LocalInkDesignTokens.current.isEink
     val thumbRadiusTarget = if (isDragging) 9.5.dp else 7.5.dp
-    val thumbRadius by animateDpAsState(targetValue = thumbRadiusTarget, label = "thumbRadius")
+    val thumbRadius by animateDpAsState(
+        targetValue = if (isEink) 7.5.dp else thumbRadiusTarget,
+        label = "thumbRadius"
+    )
+    val effectiveThumbRadius = if (isEink) thumbRadiusTarget else thumbRadius
 
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
@@ -135,7 +141,7 @@ fun InkSlider(
 
             // Thumb halo while dragging
             val thumbX = pad + activeW
-            val tRadiusPx = thumbRadius.toPx()
+            val tRadiusPx = effectiveThumbRadius.toPx()
             if (isDragging) {
                 drawCircle(
                     color = activeTrackColor.copy(alpha = 0.18f),

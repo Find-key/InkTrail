@@ -8,6 +8,8 @@ import android.content.Context
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -595,7 +597,7 @@ fun ReaderScreen(
                     paragraphSpacingDp = prefs.paragraphSpacingDp.dp,
                     blankLineHeightDp = blankLineHeightDp,
                     focusLineMode = prefs.focusLineMode,
-                    pageTurnMode = prefs.pageTurnMode,
+                    pageTurnMode = if (palette.isEink) PageTurnMode.NONE else prefs.pageTurnMode,
                     volumeKeyPageTurn = prefs.volumeKeyPageTurn,
                     onUserScrollStateChanged = onUserScrollStateChanged,
                     onPageSettled = onPageSettled,
@@ -620,6 +622,8 @@ fun ReaderScreen(
 
         AnimatedVisibility(
             visible = uiState.oversizedLineWarningVisible,
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .displayCutoutPadding()
@@ -710,8 +714,8 @@ fun ReaderScreen(
         // Brightness feedback HUD
         AnimatedVisibility(
             visible = showBrightnessHud,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 84.dp)
@@ -1068,14 +1072,26 @@ private fun ReaderPageTurner(
                         KeyEvent.KEYCODE_VOLUME_UP -> {
                             val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
                             if (prev != pagerState.currentPage) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(prev) }
+                                coroutineScope.launch {
+                                    if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                        pagerState.scrollToPage(prev)
+                                    } else {
+                                        pagerState.animateScrollToPage(prev)
+                                    }
+                                }
                             }
                             true
                         }
                         KeyEvent.KEYCODE_VOLUME_DOWN -> {
                             val next = (pagerState.currentPage + 1).coerceAtMost((latestPages.size - 1).coerceAtLeast(0))
                             if (next != pagerState.currentPage) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(next) }
+                                coroutineScope.launch {
+                                    if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                        pagerState.scrollToPage(next)
+                                    } else {
+                                        pagerState.animateScrollToPage(next)
+                                    }
+                                }
                             }
                             true
                         }
@@ -1125,7 +1141,13 @@ private fun ReaderPageTurner(
                 onAnimateToPage = { target ->
                     val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
                     if (clamped != pagerState.currentPage) {
-                        coroutineScope.launch { pagerState.animateScrollToPage(clamped) }
+                        coroutineScope.launch {
+                            if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                pagerState.scrollToPage(clamped)
+                            } else {
+                                pagerState.animateScrollToPage(clamped)
+                            }
+                        }
                     }
                 },
                 onTextRangeSelected = onTextRangeSelected,
