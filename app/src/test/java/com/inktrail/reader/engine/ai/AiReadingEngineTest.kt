@@ -159,4 +159,43 @@ class AiReadingEngineTest {
         assertEquals(1, result.references.size)
         assertEquals(420, result.references[0].charOffset)
     }
+
+    @Test
+    fun `http client retries transient 503 and succeeds on retry`() {
+        val server = java.net.ServerSocket(0)
+        val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val thread = Thread {
+            while (attempts.get() < 2 && !server.isClosed) {
+                val sock = runCatching { server.accept() }.getOrNull() ?: break
+                sock.use {
+                    val idx = attempts.incrementAndGet()
+                    val reader = sock.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val (status, body) = if (idx == 1) {
+                        "503 Service Unavailable" to """{"error":{"message":"busy"}}"""
+                    } else {
+                        "200 OK" to """{"choices":[{"message":{"content":"OK"}}]}"""
+                    }
+                    val resp = "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+                    sock.getOutputStream().write(resp.toByteArray())
+                    sock.getOutputStream().flush()
+                }
+            }
+        }
+        thread.start()
+
+        try {
+            val client = OpenAiCompatibleClient(maxRetries = 2, retryDelayMs = { 0L })
+            val config = LlmConfig("http://127.0.0.1:${server.localPort}/v1", "sk-test", "test-model")
+            val reply = client.complete(config, listOf(LlmJsonCodec.ChatMessage("user", "hi")))
+            assertEquals("OK", reply)
+            assertEquals(2, attempts.get())
+        } finally {
+            server.close()
+            thread.join(2000)
+        }
+    }
 }

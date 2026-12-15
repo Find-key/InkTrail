@@ -81,6 +81,7 @@ class ReaderViewModel @Inject constructor(
     private var plotSummaryJob: Job? = null
     private var characterGraphJob: Job? = null
     private var termExplainJob: Job? = null
+    private var lastTermSelection: TextSelectionState? = null
     private var readingTimerJob: Job? = null
     private var activeSessionStartMs: Long? = null
     private var unpersistedReadingSeconds: Long = 0L
@@ -305,11 +306,21 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun explainSelectedTerm() {
+        val selection = _uiState.value.pendingSelection ?: return
+        runTermExplanation(selection)
+    }
+
+    fun retryExplainTerm() {
+        val selection = lastTermSelection ?: return
+        runTermExplanation(selection)
+    }
+
+    private fun runTermExplanation(selection: TextSelectionState) {
         val state = _uiState.value
         val book = state.book ?: return
-        val selection = state.pendingSelection ?: return
         val term = selection.selectedText.trim()
         if (term.isEmpty()) return
+        lastTermSelection = selection
 
         val prefs = state.preferences
         val config = LlmConfig(

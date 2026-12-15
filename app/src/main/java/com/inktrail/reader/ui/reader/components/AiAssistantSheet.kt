@@ -330,10 +330,11 @@ private fun PlotSummaryTabContent(
     }
 
     if (error != null) {
-        Text(
-            text = error,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.sealAccent
+        AiErrorRetryCard(
+            error = error,
+            isLlmConfigured = isLlmConfigured,
+            palette = palette,
+            onRetry = onGenerate
         )
     }
 
@@ -497,10 +498,11 @@ private fun CharacterGraphTabContent(
     }
 
     if (error != null) {
-        Text(
-            text = error,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.sealAccent
+        AiErrorRetryCard(
+            error = error,
+            isLlmConfigured = isLlmConfigured,
+            palette = palette,
+            onRetry = onGenerate
         )
     }
 
@@ -812,6 +814,7 @@ fun TermExplanationSheet(
     isLoading: Boolean,
     result: TermExplanationResult?,
     error: String?,
+    onRetry: () -> Unit,
     onJumpToReference: (TermReference) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -926,10 +929,11 @@ fun TermExplanationSheet(
                         }
                     }
                     error != null -> {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.sealAccent
+                        AiErrorRetryCard(
+                            error = error,
+                            isLlmConfigured = isLlmConfigured,
+                            palette = palette,
+                            onRetry = onRetry
                         )
                     }
                     result != null -> {
@@ -984,6 +988,48 @@ fun TermExplanationSheet(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiErrorRetryCard(
+    error: String,
+    isLlmConfigured: Boolean,
+    palette: ReaderPalette,
+    onRetry: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.sealAccent.copy(alpha = 0.08f))
+            .border(1.dp, palette.sealAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = error,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.sealAccent,
+            modifier = Modifier.weight(1f)
+        )
+        if (isLlmConfigured) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.sealAccent.copy(alpha = 0.14f))
+                    .border(1.dp, palette.sealAccent.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "重试",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.sealAccent
+                )
             }
         }
     }

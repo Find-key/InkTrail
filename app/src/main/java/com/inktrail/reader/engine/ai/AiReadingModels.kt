@@ -73,4 +73,4 @@ data class TermExplanationResult(
     val references: List<TermReference>
 )
 
-class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause)

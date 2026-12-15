@@ -244,6 +244,7 @@ fun ReaderRoute(
         onGeneratePlotSummary = viewModel::generatePlotSummary,
         onGenerateCharacterGraph = viewModel::generateCharacterGraph,
         onExplainSelectedTerm = viewModel::explainSelectedTerm,
+        onRetryExplainTerm = viewModel::retryExplainTerm,
         onJumpToTermReference = viewModel::jumpToTermReference,
         onReadingForegroundChanged = viewModel::onReadingForegroundChanged,
         onClosePanel = viewModel::closeActivePanel,
@@ -315,6 +316,7 @@ fun ReaderScreen(
     onGeneratePlotSummary: () -> Unit,
     onGenerateCharacterGraph: () -> Unit,
     onExplainSelectedTerm: () -> Unit,
+    onRetryExplainTerm: () -> Unit,
     onJumpToTermReference: (TermReference) -> Unit,
     onReadingForegroundChanged: (Boolean) -> Unit,
     onClosePanel: () -> Unit,
@@ -883,6 +885,7 @@ fun ReaderScreen(
                 isLoading = uiState.isExplainingTerm,
                 result = uiState.termExplanationResult,
                 error = uiState.termExplanationError,
+                onRetry = onRetryExplainTerm,
                 onJumpToReference = onJumpToTermReference,
                 onDismiss = onClosePanel
             )
