@@ -1112,42 +1112,47 @@ private fun ReaderPageTurner(
 
     val minDragSegmentPx = with(LocalDensity.current) { 10.dp.toPx() }
 
+    @Composable
     fun Modifier.focusCircularGesture(
         getCurrentPage: () -> Int,
         goToPage: (Int) -> Unit
-    ): Modifier = this.pointerInput(canUseFocusDial, focusLineSensitivity, minDragSegmentPx) {
-        if (!canUseFocusDial) return@pointerInput
-        var accDx = 0f
-        var accDy = 0f
-        detectDragGestures(
-            onDragStart = {
-                dialTracker.reset()
-                accDx = 0f
-                accDy = 0f
-            },
-            onDrag = { change, dragAmount ->
-                change.consume()
-                accDx += dragAmount.x
-                accDy += dragAmount.y
-                if (accDx * accDx + accDy * accDy < minDragSegmentPx * minDragSegmentPx) {
-                    return@detectDragGestures
-                }
-                val steps = dialTracker.onDragDelta(accDx, accDy, minSegmentPx = minDragSegmentPx)
-                accDx = 0f
-                accDy = 0f
-                if (steps != 0) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    applyCircularSteps(
-                        steps = steps,
-                        currentPage = getCurrentPage(),
-                        totalPages = latestPages.size,
-                        goToPage = goToPage
-                    )
-                }
-            },
-            onDragEnd = { dialTracker.reset() },
-            onDragCancel = { dialTracker.reset() }
-        )
+    ): Modifier {
+        val latestGetCurrentPage by rememberUpdatedState(getCurrentPage)
+        val latestGoToPage by rememberUpdatedState(goToPage)
+        return this.pointerInput(canUseFocusDial, focusLineSensitivity, minDragSegmentPx) {
+            if (!canUseFocusDial) return@pointerInput
+            var accDx = 0f
+            var accDy = 0f
+            detectDragGestures(
+                onDragStart = {
+                    dialTracker.reset()
+                    accDx = 0f
+                    accDy = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    accDx += dragAmount.x
+                    accDy += dragAmount.y
+                    if (accDx * accDx + accDy * accDy < minDragSegmentPx * minDragSegmentPx) {
+                        return@detectDragGestures
+                    }
+                    val steps = dialTracker.onDragDelta(accDx, accDy, minSegmentPx = minDragSegmentPx)
+                    accDx = 0f
+                    accDy = 0f
+                    if (steps != 0) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        applyCircularSteps(
+                            steps = steps,
+                            currentPage = latestGetCurrentPage(),
+                            totalPages = latestPages.size,
+                            goToPage = latestGoToPage
+                        )
+                    }
+                },
+                onDragEnd = { dialTracker.reset() },
+                onDragCancel = { dialTracker.reset() }
+            )
+        }
     }
 
     if (pageTurnMode == PageTurnMode.SLIDE) {
@@ -1241,11 +1246,7 @@ private fun ReaderPageTurner(
                         val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
                         if (clamped != pagerState.currentPage) {
                             coroutineScope.launch {
-                                if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
-                                    pagerState.scrollToPage(clamped)
-                                } else {
-                                    pagerState.animateScrollToPage(clamped)
-                                }
+                                pagerState.scrollToPage(clamped)
                             }
                         }
                     }
