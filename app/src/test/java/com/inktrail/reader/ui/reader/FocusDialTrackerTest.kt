@@ -15,9 +15,9 @@ class FocusDialTrackerTest {
         // Move clockwise 120 deg -> +2 steps
         val rad120 = Math.toRadians(120.0)
         assertEquals(2, tracker.onPointerAngle((100.0 * cos(rad120)).toFloat(), (100.0 * sin(rad120)).toFloat()))
-        // Move clockwise across 180 deg wrap: 120 -> 170 -> -130 (+110 deg)
-        assertEquals(0, tracker.onPointerAngle(100f * cos(Math.toRadians(170.0)).toFloat(), 100f * sin(Math.toRadians(170.0)).toFloat()))
-        assertEquals(2, tracker.onPointerAngle(100f * cos(Math.toRadians(-130.0)).toFloat(), 100f * sin(Math.toRadians(-130.0)).toFloat()))
+        // Move clockwise across 180 deg wrap: 120 -> 170 (+50 + 10 = 60 -> +1 step, rem 5) -> -130 (+60 + 5 = 65 -> +1 step)
+        assertEquals(1, tracker.onPointerAngle(100f * cos(Math.toRadians(170.0)).toFloat(), 100f * sin(Math.toRadians(170.0)).toFloat()))
+        assertEquals(1, tracker.onPointerAngle(100f * cos(Math.toRadians(-130.0)).toFloat(), 100f * sin(Math.toRadians(-130.0)).toFloat()))
 
         // Move counter-clockwise back by 120 deg -> -2 steps
         tracker.reset()
