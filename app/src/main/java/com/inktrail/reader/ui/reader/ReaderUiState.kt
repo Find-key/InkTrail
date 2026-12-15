@@ -7,6 +7,7 @@ import com.inktrail.reader.domain.model.PageSlice
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.engine.ai.CharacterGraphResult
 import com.inktrail.reader.engine.ai.PlotSummaryResult
+import com.inktrail.reader.engine.ai.TermExplanationResult
 import com.inktrail.reader.engine.search.SearchHit
 
 enum class ReaderPanel {
@@ -15,7 +16,8 @@ enum class ReaderPanel {
     TYPOGRAPHY_SETTINGS,
     SEARCH_SHEET,
     ANNOTATIONS_SHEET,
-    AI_SHEET
+    AI_SHEET,
+    TERM_EXPLANATION_SHEET
 }
 
 data class TextSelectionState(
@@ -70,6 +72,10 @@ data class ReaderUiState(
     val isGeneratingCharacterGraph: Boolean = false,
     val characterGraphResult: CharacterGraphResult? = null,
     val characterGraphError: String? = null,
+    val termQuery: String = "",
+    val isExplainingTerm: Boolean = false,
+    val termExplanationResult: TermExplanationResult? = null,
+    val termExplanationError: String? = null,
     val sessionReadingSeconds: Long = 0L,
     val isLoading: Boolean = true,
     val isMenuVisible: Boolean = false,

@@ -18,6 +18,7 @@ import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
 import com.inktrail.reader.engine.ai.LlmConfig
+import com.inktrail.reader.engine.ai.TermReference
 import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.paginator.MeasureCallback
@@ -79,6 +80,7 @@ class ReaderViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var plotSummaryJob: Job? = null
     private var characterGraphJob: Job? = null
+    private var termExplainJob: Job? = null
     private var readingTimerJob: Job? = null
     private var activeSessionStartMs: Long? = null
     private var unpersistedReadingSeconds: Long = 0L
@@ -300,6 +302,69 @@ class ReaderViewModel @Inject constructor(
         _uiState.update {
             it.copy(isMenuVisible = false, activePanel = ReaderPanel.AI_SHEET)
         }
+    }
+
+    fun explainSelectedTerm() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val selection = state.pendingSelection ?: return
+        val term = selection.selectedText.trim()
+        if (term.isEmpty()) return
+
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        termExplainJob?.cancel()
+        _uiState.update {
+            it.copy(
+                pendingSelection = null,
+                isMenuVisible = false,
+                activePanel = ReaderPanel.TERM_EXPLANATION_SHEET,
+                termQuery = term,
+                isExplainingTerm = true,
+                termExplanationResult = null,
+                termExplanationError = null
+            )
+        }
+        termExplainJob = viewModelScope.launch {
+            runCatching {
+                aiAssistantUseCase.explainTerm(
+                    config = config,
+                    book = book,
+                    term = term,
+                    selectionChapterIndex = selection.chapterIndex,
+                    selectionStartOffset = selection.startOffset,
+                    selectionEndOffset = selection.endOffset,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isExplainingTerm = false,
+                        termExplanationResult = result,
+                        termExplanationError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isExplainingTerm = false,
+                        termExplanationError = err.message ?: "AI 释义生成失败"
+                    )
+                }
+            }
+        }
+    }
+
+    fun jumpToTermReference(ref: TermReference) {
+        jumpToChapter(
+            chapterIndex = ref.chapterIndex,
+            targetCharOffset = ref.charOffset,
+            recordReturnAnchor = true
+        )
     }
 
     fun generatePlotSummary() {

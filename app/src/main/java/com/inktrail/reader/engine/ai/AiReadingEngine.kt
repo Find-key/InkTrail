@@ -120,6 +120,83 @@ class AiReadingEngine(
         return parseCharacterGraph(raw, readContent)
     }
 
+    fun explainTerm(
+        config: LlmConfig,
+        bookTitle: String,
+        term: String,
+        surroundingContext: String,
+        earlierReferences: List<TermReference>
+    ): TermExplanationResult {
+        val cleanTerm = term.trim()
+        if (cleanTerm.isEmpty()) {
+            throw LlmException("请先选择需要解释的词句")
+        }
+
+        val systemPrompt = """
+            你是一位严谨的小说阅读词条助手。
+            【严格防剧透原则】你只能依据用户提供的「当前语境」与「前文出现片段」来解释该词条或专有名词。
+            如果前文中已有设定说明或人物/物品背景，请优先依据前文进行解释；如果前文中未直接解释（例如通用成语、文化典故、外来词或游戏术语），可结合常识给出简明解释，但严禁剧透未在已读内容中出现的后续剧情或反转（即使你认识这部作品）。
+            请使用简体中文严格返回 JSON 对象（不要输出多余解释），格式如下：
+            {
+              "source": "基于前文" 或 "AI 释义",
+              "explanation": "清晰准确的词条解释（2~5句话）"
+            }
+        """.trimIndent()
+
+        val userPrompt = buildString {
+            append("书名：").append(bookTitle).append('\n')
+            append("待解释词条：").append(cleanTerm).append('\n')
+            if (surroundingContext.isNotBlank()) {
+                append("\n当前阅读语境：\n").append(surroundingContext).append('\n')
+            }
+            if (earlierReferences.isNotEmpty()) {
+                append("\n前文检索到的相关片段：\n")
+                earlierReferences.forEachIndexed { idx, ref ->
+                    append("${idx + 1}. [${ref.chapterTitle}] ${ref.quote}\n")
+                }
+            } else {
+                append("\n前文检索结果：未在前文中检索到其他出现位置。\n")
+            }
+        }
+
+        val raw = client.complete(
+            config = config,
+            messages = listOf(
+                LlmJsonCodec.ChatMessage("system", systemPrompt),
+                LlmJsonCodec.ChatMessage("user", userPrompt)
+            ),
+            temperature = 0.2
+        )
+
+        return parseTermExplanation(raw, cleanTerm, earlierReferences)
+    }
+
+    internal fun parseTermExplanation(
+        raw: String,
+        term: String,
+        earlierReferences: List<TermReference>
+    ): TermExplanationResult {
+        val obj = runCatching { LlmJsonCodec.parseJsonObject(raw) }.getOrNull()
+        if (obj == null) {
+            return TermExplanationResult(
+                term = term,
+                sourceLabel = if (earlierReferences.isNotEmpty()) "基于前文" else "AI 释义",
+                explanation = raw.trim(),
+                references = earlierReferences
+            )
+        }
+        val source = obj["source"]?.toString()?.trim().orEmpty()
+            .ifEmpty { if (earlierReferences.isNotEmpty()) "基于前文" else "AI 释义" }
+        val explanation = obj["explanation"]?.toString()?.trim().orEmpty()
+            .ifEmpty { raw.trim() }
+        return TermExplanationResult(
+            term = term,
+            sourceLabel = source,
+            explanation = explanation,
+            references = earlierReferences
+        )
+    }
+
     internal fun parsePlotSummary(
         raw: String,
         readContent: ReadContentExcerpt

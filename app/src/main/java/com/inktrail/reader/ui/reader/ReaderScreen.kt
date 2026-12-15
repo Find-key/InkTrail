@@ -149,6 +149,7 @@ import com.inktrail.reader.LocalVolumeKeyInterceptor
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.formatReadingDuration
+import com.inktrail.reader.engine.ai.TermReference
 import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
@@ -161,6 +162,7 @@ import com.inktrail.reader.ui.components.InkTieredButton
 import com.inktrail.reader.ui.reader.components.AddNoteForSelectionDialog
 import com.inktrail.reader.ui.reader.components.AiAssistantSheet
 import com.inktrail.reader.ui.reader.components.AnnotationsListSheet
+import com.inktrail.reader.ui.reader.components.TermExplanationSheet
 import com.inktrail.reader.ui.reader.components.BookSearchSheet
 import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
 import com.inktrail.reader.ui.reader.components.EditAnnotationDialog
@@ -241,6 +243,8 @@ fun ReaderRoute(
         onOpenAiSheet = viewModel::openAiSheet,
         onGeneratePlotSummary = viewModel::generatePlotSummary,
         onGenerateCharacterGraph = viewModel::generateCharacterGraph,
+        onExplainSelectedTerm = viewModel::explainSelectedTerm,
+        onJumpToTermReference = viewModel::jumpToTermReference,
         onReadingForegroundChanged = viewModel::onReadingForegroundChanged,
         onClosePanel = viewModel::closeActivePanel,
         onSelectChapter = { idx ->
@@ -310,6 +314,8 @@ fun ReaderScreen(
     onOpenAiSheet: () -> Unit,
     onGeneratePlotSummary: () -> Unit,
     onGenerateCharacterGraph: () -> Unit,
+    onExplainSelectedTerm: () -> Unit,
+    onJumpToTermReference: (TermReference) -> Unit,
     onReadingForegroundChanged: (Boolean) -> Unit,
     onClosePanel: () -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -594,6 +600,7 @@ fun ReaderScreen(
                     onExpandSelectionToSentence = onExpandSelectionToSentence,
                     onQuickHighlight = { colorHex -> onSaveSelectionHighlight(colorHex, null) },
                     onOpenNoteDialog = { showNoteDialogForSelection = true },
+                    onExplainSelection = onExplainSelectedTerm,
                     onCopySelection = { text ->
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("InkTrail", text))
@@ -868,6 +875,19 @@ fun ReaderScreen(
             )
         }
 
+        if (uiState.activePanel == ReaderPanel.TERM_EXPLANATION_SHEET) {
+            TermExplanationSheet(
+                palette = palette,
+                termQuery = uiState.termQuery,
+                isLlmConfigured = prefs.isLlmConfigured,
+                isLoading = uiState.isExplainingTerm,
+                result = uiState.termExplanationResult,
+                error = uiState.termExplanationError,
+                onJumpToReference = onJumpToTermReference,
+                onDismiss = onClosePanel
+            )
+        }
+
         if (showNoteDialogForSelection) {
             uiState.pendingSelection?.let { selection ->
                 AddNoteForSelectionDialog(
@@ -964,6 +984,7 @@ private fun ReaderPageTurner(
     onExpandSelectionToSentence: () -> Unit,
     onQuickHighlight: (Long) -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopySelection: (String) -> Unit,
     onEraseSelectionHighlight: () -> Unit,
     onDismissPendingSelection: () -> Unit,
@@ -1104,6 +1125,7 @@ private fun ReaderPageTurner(
                 onExpandSelectionToSentence = onExpandSelectionToSentence,
                 onQuickHighlight = onQuickHighlight,
                 onOpenNoteDialog = onOpenNoteDialog,
+                onExplainSelection = onExplainSelection,
                 onCopySelection = onCopySelection,
                 onEraseSelectionHighlight = onEraseSelectionHighlight,
                 onDismissPendingSelection = onDismissPendingSelection,
@@ -1219,6 +1241,7 @@ private fun ReaderPageTurner(
                 onExpandSelectionToSentence = onExpandSelectionToSentence,
                 onQuickHighlight = onQuickHighlight,
                 onOpenNoteDialog = onOpenNoteDialog,
+                onExplainSelection = onExplainSelection,
                 onCopySelection = onCopySelection,
                 onEraseSelectionHighlight = onEraseSelectionHighlight,
                 onDismissPendingSelection = onDismissPendingSelection,
@@ -1418,6 +1441,7 @@ private fun ReaderPageCanvas(
     onExpandSelectionToSentence: () -> Unit,
     onQuickHighlight: (Long) -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopySelection: (String) -> Unit,
     onEraseSelectionHighlight: () -> Unit,
     onDismissPendingSelection: () -> Unit,
@@ -1839,6 +1863,7 @@ private fun ReaderPageCanvas(
                         onQuickHighlight = onQuickHighlight,
                         onExpandToSentence = onExpandSelectionToSentence,
                         onOpenNoteDialog = onOpenNoteDialog,
+                        onExplainSelection = onExplainSelection,
                         onCopy = { onCopySelection(sel.selectedText) },
                         onErase = onEraseSelectionHighlight,
                         onDismiss = onDismissPendingSelection,
@@ -1986,6 +2011,7 @@ private fun FloatingSelectionToolbar(
     onQuickHighlight: (Long) -> Unit,
     onExpandToSentence: () -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopy: () -> Unit,
     onErase: () -> Unit,
     onDismiss: () -> Unit,
@@ -2055,6 +2081,12 @@ private fun FloatingSelectionToolbar(
                     label = "笔记",
                     color = palette.primaryText,
                     onClick = onOpenNoteDialog
+                )
+                SelectionActionIconText(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "AI 释义",
+                    color = palette.accent,
+                    onClick = onExplainSelection
                 )
                 SelectionActionIconText(
                     icon = Icons.Outlined.ContentCopy,

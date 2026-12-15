@@ -68,6 +68,8 @@ import com.inktrail.reader.engine.ai.CharacterGraphResult
 import com.inktrail.reader.engine.ai.CharacterNode
 import com.inktrail.reader.engine.ai.CharacterRelation
 import com.inktrail.reader.engine.ai.PlotSummaryResult
+import com.inktrail.reader.engine.ai.TermExplanationResult
+import com.inktrail.reader.engine.ai.TermReference
 import com.inktrail.reader.ui.theme.ReaderPalette
 import kotlin.math.PI
 import kotlin.math.cos
@@ -799,4 +801,190 @@ private fun computeGraphLayout(
         )
     }
     return positions
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TermExplanationSheet(
+    palette: ReaderPalette,
+    termQuery: String,
+    isLlmConfigured: Boolean,
+    isLoading: Boolean,
+    result: TermExplanationResult?,
+    error: String?,
+    onJumpToReference: (TermReference) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.surface,
+        contentColor = palette.primaryText,
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "AI 释义 · $termQuery",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.primaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "关闭",
+                        tint = palette.secondaryText
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.accent.copy(alpha = 0.08f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "防剧透保护：仅检索当前位置之前的前文片段",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.primaryText
+                )
+            }
+
+            if (!isLlmConfigured) {
+                Text(
+                    text = "尚未配置 LLM API。请返回书架 -> 底部「设置」->「AI 助手配置」填写 API 地址、密钥与模型名称。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.sealAccent
+                )
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when {
+                    isLoading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.accent
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = "正在检索前文并生成释义...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.secondaryText
+                            )
+                        }
+                    }
+                    error != null -> {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.sealAccent
+                        )
+                    }
+                    result != null -> {
+                        SummarySectionCard(
+                            title = "名词解释（${result.sourceLabel}）",
+                            palette = palette
+                        ) {
+                            Text(
+                                text = result.explanation,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.primaryText,
+                                lineHeight = 22.sp
+                            )
+                        }
+
+                        if (result.references.isNotEmpty()) {
+                            Text(
+                                text = "前文引用（点击可跳转）",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.accent
+                            )
+                            result.references.forEach { ref ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.cardAlt.copy(alpha = 0.45f))
+                                        .border(1.dp, palette.divider, RoundedCornerShape(12.dp))
+                                        .clickable { onJumpToReference(ref) }
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = ref.chapterTitle,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = palette.accent
+                                    )
+                                    Text(
+                                        text = "“${ref.quote}”",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.primaryText,
+                                        lineHeight = 19.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "前文中暂无该词条的其他出现记录，以上为 AI 结合当前语境生成的释义。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.secondaryText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

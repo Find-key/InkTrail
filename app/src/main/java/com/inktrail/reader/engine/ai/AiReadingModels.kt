@@ -56,4 +56,21 @@ data class CharacterGraphResult(
     val wasTruncated: Boolean
 )
 
+data class TermReference(
+    val chapterIndex: Int,
+    val chapterTitle: String,
+    val charOffset: Int,
+    val quote: String
+)
+
+/**
+ * Spoiler-free term explanation combining earlier-text citations and AI synthesis.
+ */
+data class TermExplanationResult(
+    val term: String,
+    val sourceLabel: String,
+    val explanation: String,
+    val references: List<TermReference>
+)
+
 class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause)

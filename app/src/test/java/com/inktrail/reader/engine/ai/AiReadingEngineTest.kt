@@ -114,4 +114,49 @@ class AiReadingEngineTest {
         assertEquals(1, graph.relations.size)
         assertEquals("同伴", graph.relations[0].relation)
     }
+
+    @Test
+    fun `ai reading engine explains term with earlier references`() {
+        val fakeClient = object : LlmClient {
+            override fun complete(
+                config: LlmConfig,
+                messages: List<LlmJsonCodec.ChatMessage>,
+                temperature: Double,
+                maxTokens: Int?
+            ): String {
+                val userPrompt = messages.last().content
+                assertTrue(userPrompt.contains("冒险者公会"))
+                assertTrue(userPrompt.contains("第一章"))
+                return """
+                    {
+                      "source": "基于前文",
+                      "explanation": "阿克塞尔城内供冒险者注册、接取讨伐任务与领取报酬的机构。"
+                    }
+                """.trimIndent()
+            }
+        }
+
+        val engine = AiReadingEngine(fakeClient)
+        val config = LlmConfig("https://api.example.com/v1", "sk-test", "test-model")
+        val refs = listOf(
+            TermReference(
+                chapterIndex = 1,
+                chapterTitle = "第一章",
+                charOffset = 420,
+                quote = "我们一起前往冒险者公会办理了注册手续。"
+            )
+        )
+        val result = engine.explainTerm(
+            config = config,
+            bookTitle = "素晴",
+            term = "冒险者公会",
+            surroundingContext = "……于是再次来到了冒险者公会。",
+            earlierReferences = refs
+        )
+        assertEquals("冒险者公会", result.term)
+        assertEquals("基于前文", result.sourceLabel)
+        assertTrue(result.explanation.contains("冒险者"))
+        assertEquals(1, result.references.size)
+        assertEquals(420, result.references[0].charOffset)
+    }
 }
