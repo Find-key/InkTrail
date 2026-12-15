@@ -1818,18 +1818,6 @@ private fun ReaderPageCanvas(
                     }
                 )
             }
-            .pointerInput(focusLineMode, pageLines) {
-                if (!focusLineMode) return@pointerInput
-                detectVerticalDragGestures { change, _ ->
-                    if (pageLines.isEmpty()) return@detectVerticalDragGestures
-                    val y = change.position.y - (textWindowPos.y - rootWindowPos.y)
-                    val matched = pageLines.indexOfFirst { y <= it.lineBottomInParent }
-                    val newIdx = if (matched >= 0) matched else pageLines.lastIndex
-                    if (newIdx != focusedLineIndex) {
-                        focusedLineIndex = newIdx
-                    }
-                }
-            }
     ) {
         if (showPaperTexture) {
             PaperGrainOverlay(isDark = palette.theme.isDark)
