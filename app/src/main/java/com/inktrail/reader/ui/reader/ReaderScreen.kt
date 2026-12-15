@@ -1049,6 +1049,106 @@ private fun ReaderPageTurner(
         uiState.activePanel == ReaderPanel.NONE &&
         uiState.pendingSelection == null &&
         uiState.editingAnnotation == null
+    val canUseFocusDial = focusLineMode &&
+        !uiState.isMenuVisible &&
+        uiState.activePanel == ReaderPanel.NONE &&
+        uiState.pendingSelection == null &&
+        uiState.editingAnnotation == null
+
+    var focusedLineIndex by remember { mutableIntStateOf(0) }
+    var pendingFocusLastLine by remember { mutableStateOf(false) }
+    var activePageLineCount by remember { mutableIntStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    val dialTracker = remember { FocusDialTracker(focusLineSensitivity) }
+    dialTracker.setSensitivity(focusLineSensitivity)
+    val latestActiveLineCount by rememberUpdatedState(activePageLineCount)
+    val latestFocusedLine by rememberUpdatedState(focusedLineIndex)
+
+    fun applyCircularSteps(
+        steps: Int,
+        currentPage: Int,
+        totalPages: Int,
+        goToPage: (Int) -> Unit
+    ) {
+        val lineCount = latestActiveLineCount
+        if (lineCount <= 0) {
+            // Pure image or blank page: turn page directly on any circular step.
+            if (steps > 0 && currentPage + 1 < totalPages) {
+                pendingFocusLastLine = false
+                focusedLineIndex = 0
+                goToPage(currentPage + 1)
+            } else if (steps < 0 && currentPage > 0) {
+                pendingFocusLastLine = true
+                goToPage(currentPage - 1)
+            }
+            return
+        }
+
+        val current = latestFocusedLine.coerceIn(0, lineCount - 1)
+        val target = current + steps
+        when {
+            target < 0 -> {
+                if (currentPage > 0) {
+                    pendingFocusLastLine = true
+                    goToPage(currentPage - 1)
+                } else {
+                    focusedLineIndex = 0
+                }
+            }
+            target >= lineCount -> {
+                if (currentPage + 1 < totalPages) {
+                    pendingFocusLastLine = false
+                    focusedLineIndex = 0
+                    goToPage(currentPage + 1)
+                } else {
+                    focusedLineIndex = lineCount - 1
+                }
+            }
+            else -> {
+                focusedLineIndex = target
+            }
+        }
+    }
+
+    val minDragSegmentPx = with(LocalDensity.current) { 10.dp.toPx() }
+
+    fun Modifier.focusCircularGesture(
+        getCurrentPage: () -> Int,
+        goToPage: (Int) -> Unit
+    ): Modifier = this.pointerInput(canUseFocusDial, focusLineSensitivity, minDragSegmentPx) {
+        if (!canUseFocusDial) return@pointerInput
+        var accDx = 0f
+        var accDy = 0f
+        detectDragGestures(
+            onDragStart = {
+                dialTracker.reset()
+                accDx = 0f
+                accDy = 0f
+            },
+            onDrag = { change, dragAmount ->
+                change.consume()
+                accDx += dragAmount.x
+                accDy += dragAmount.y
+                if (accDx * accDx + accDy * accDy < minDragSegmentPx * minDragSegmentPx) {
+                    return@detectDragGestures
+                }
+                val steps = dialTracker.onDragDelta(accDx, accDy, minSegmentPx = minDragSegmentPx)
+                accDx = 0f
+                accDy = 0f
+                if (steps != 0) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    applyCircularSteps(
+                        steps = steps,
+                        currentPage = getCurrentPage(),
+                        totalPages = latestPages.size,
+                        goToPage = goToPage
+                    )
+                }
+            },
+            onDragEnd = { dialTracker.reset() },
+            onDragCancel = { dialTracker.reset() }
+        )
+    }
 
     if (pageTurnMode == PageTurnMode.SLIDE) {
         val pagerState = rememberPagerState(
@@ -1132,59 +1232,92 @@ private fun ReaderPageTurner(
             }
         }
 
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            userScrollEnabled = canSwipePages,
-            key = { idx -> pages.getOrNull(idx)?.stableKey ?: idx },
-            modifier = Modifier.fillMaxSize()
-        ) { idx ->
-            val item = pages.getOrNull(idx) ?: return@HorizontalPager
-            val isActive = idx == pagerState.currentPage
-            ReaderPageCanvas(
-                pageItem = item,
-                bookTitle = bookTitle,
-                imagesDir = imagesDir,
-                totalChapters = totalChapters,
-                pageIndexInPager = idx,
-                totalPagerCount = pages.size,
-                palette = palette,
-                bodyTextStyle = bodyTextStyle,
-                showPaperTexture = showPaperTexture,
-                showBottomProgressLine = showBottomProgressLine,
-                horizontalMarginDp = horizontalMarginDp,
-                paragraphSpacingDp = paragraphSpacingDp,
-                blankLineHeightDp = blankLineHeightDp,
-                focusLineMode = focusLineMode,
-                focusLineSensitivity = focusLineSensitivity,
-                chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
-                pendingSelection = if (isActive) {
-                    uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
-                } else null,
-                showFocusStepper = isActive && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
-                onToggleMenu = onToggleMenu,
-                onAnimateToPage = { target ->
-                    val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
-                    if (clamped != pagerState.currentPage) {
-                        coroutineScope.launch {
-                            if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
-                                pagerState.scrollToPage(clamped)
-                            } else {
-                                pagerState.animateScrollToPage(clamped)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusCircularGesture(
+                    getCurrentPage = { pagerState.currentPage },
+                    goToPage = { target ->
+                        val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+                        if (clamped != pagerState.currentPage) {
+                            coroutineScope.launch {
+                                if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                    pagerState.scrollToPage(clamped)
+                                } else {
+                                    pagerState.animateScrollToPage(clamped)
+                                }
                             }
                         }
                     }
-                },
-                onTextRangeSelected = onTextRangeSelected,
-                onExpandSelectionToSentence = onExpandSelectionToSentence,
-                onQuickHighlight = onQuickHighlight,
-                onOpenNoteDialog = onOpenNoteDialog,
-                onExplainSelection = onExplainSelection,
-                onCopySelection = onCopySelection,
-                onEraseSelectionHighlight = onEraseSelectionHighlight,
-                onDismissPendingSelection = onDismissPendingSelection,
-                onTapHighlight = onTapHighlight
-            )
+                )
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = canSwipePages,
+                key = { idx -> pages.getOrNull(idx)?.stableKey ?: idx },
+                modifier = Modifier.fillMaxSize()
+            ) { idx ->
+                val item = pages.getOrNull(idx) ?: return@HorizontalPager
+                val isActive = idx == pagerState.currentPage
+                ReaderPageCanvas(
+                    pageItem = item,
+                    bookTitle = bookTitle,
+                    imagesDir = imagesDir,
+                    totalChapters = totalChapters,
+                    pageIndexInPager = idx,
+                    totalPagerCount = pages.size,
+                    palette = palette,
+                    bodyTextStyle = bodyTextStyle,
+                    showPaperTexture = showPaperTexture,
+                    showBottomProgressLine = showBottomProgressLine,
+                    horizontalMarginDp = horizontalMarginDp,
+                    paragraphSpacingDp = paragraphSpacingDp,
+                    blankLineHeightDp = blankLineHeightDp,
+                    focusLineMode = focusLineMode,
+                    isActivePage = isActive,
+                    focusedLineIndex = if (isActive) focusedLineIndex else 0,
+                    onActiveLineCountChanged = { count ->
+                        activePageLineCount = count
+                        if (pendingFocusLastLine) {
+                            focusedLineIndex = (count - 1).coerceAtLeast(0)
+                            pendingFocusLastLine = false
+                        }
+                    },
+                    chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
+                    pendingSelection = if (isActive) {
+                        uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
+                    } else null,
+                    onToggleMenu = onToggleMenu,
+                    onAnimateToPage = { target ->
+                        val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+                        if (clamped != pagerState.currentPage) {
+                            if (clamped > pagerState.currentPage) {
+                                pendingFocusLastLine = false
+                                focusedLineIndex = 0
+                            } else {
+                                pendingFocusLastLine = true
+                            }
+                            coroutineScope.launch {
+                                if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                    pagerState.scrollToPage(clamped)
+                                } else {
+                                    pagerState.animateScrollToPage(clamped)
+                                }
+                            }
+                        }
+                    },
+                    onTextRangeSelected = onTextRangeSelected,
+                    onExpandSelectionToSentence = onExpandSelectionToSentence,
+                    onQuickHighlight = onQuickHighlight,
+                    onOpenNoteDialog = onOpenNoteDialog,
+                    onExplainSelection = onExplainSelection,
+                    onCopySelection = onCopySelection,
+                    onEraseSelectionHighlight = onEraseSelectionHighlight,
+                    onDismissPendingSelection = onDismissPendingSelection,
+                    onTapHighlight = onTapHighlight
+                )
+            }
         }
         return
     }
@@ -1284,14 +1417,29 @@ private fun ReaderPageTurner(
                 paragraphSpacingDp = paragraphSpacingDp,
                 blankLineHeightDp = blankLineHeightDp,
                 focusLineMode = focusLineMode,
-                focusLineSensitivity = focusLineSensitivity,
+                isActivePage = active,
+                focusedLineIndex = if (active) focusedLineIndex else 0,
+                onActiveLineCountChanged = { count ->
+                    activePageLineCount = count
+                    if (pendingFocusLastLine) {
+                        focusedLineIndex = (count - 1).coerceAtLeast(0)
+                        pendingFocusLastLine = false
+                    }
+                },
                 chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
                 pendingSelection = if (active) {
                     uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
                 } else null,
-                showFocusStepper = active && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
                 onToggleMenu = onToggleMenu,
-                onAnimateToPage = { target -> turnToPage(target) },
+                onAnimateToPage = { target ->
+                    if (target > safeIndex) {
+                        pendingFocusLastLine = false
+                        focusedLineIndex = 0
+                    } else if (target < safeIndex) {
+                        pendingFocusLastLine = true
+                    }
+                    turnToPage(target)
+                },
                 onTextRangeSelected = onTextRangeSelected,
                 onExpandSelectionToSentence = onExpandSelectionToSentence,
                 onQuickHighlight = onQuickHighlight,
@@ -1312,6 +1460,10 @@ private fun ReaderPageTurner(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { containerWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .focusCircularGesture(
+                getCurrentPage = { safeIndex },
+                goToPage = { target -> turnToPage(target) }
+            )
             .pointerInput(safeIndex, pages.size, pageTurnMode, canSwipePages) {
                 if (!canSwipePages) return@pointerInput
                 val velocityTracker = VelocityTracker()
@@ -1487,10 +1639,11 @@ private fun ReaderPageCanvas(
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
-    focusLineSensitivity: Float,
+    isActivePage: Boolean,
+    focusedLineIndex: Int,
+    onActiveLineCountChanged: (Int) -> Unit,
     chapterHighlights: List<HighlightRange>,
     pendingSelection: TextSelectionState?,
-    showFocusStepper: Boolean,
     onToggleMenu: () -> Unit,
     onAnimateToPage: (Int) -> Unit,
     onTextRangeSelected: (chapterIndex: Int, startOffset: Int, endOffset: Int) -> Unit,
@@ -1523,7 +1676,6 @@ private fun ReaderPageCanvas(
     }
     val paragraphLayouts = remember(pageItem.stableKey) { mutableStateMapOf<Int, TextLayoutResult>() }
     val paragraphTopOffsets = remember(pageItem.stableKey) { mutableStateMapOf<Int, Float>() }
-    var focusedLineIndex by remember(pageItem.stableKey) { mutableIntStateOf(0) }
     var liveDragSelection by remember(pageItem.stableKey) { mutableStateOf<Pair<Int, Int>?>(null) }
     var dragOriginChapterOffset by remember(pageItem.stableKey) { mutableIntStateOf(-1) }
     var bodyHeightPx by remember { mutableIntStateOf(0) }
@@ -1631,6 +1783,12 @@ private fun ReaderPageCanvas(
 
     val safeFocusedLineIdx = focusedLineIndex.coerceIn(0, (pageLines.size - 1).coerceAtLeast(0))
     val activeFocusRef = pageLines.getOrNull(safeFocusedLineIdx)
+    val latestOnActiveLineCountChanged by rememberUpdatedState(onActiveLineCountChanged)
+    LaunchedEffect(isActivePage, pageLines.size, pageItem.stableKey) {
+        if (isActivePage) {
+            latestOnActiveLineCountChanged(pageLines.size)
+        }
+    }
 
     val selectionHighlightSpan = liveDragSelection
         ?: pendingSelection?.let { it.startOffset to it.endOffset }
@@ -1674,69 +1832,11 @@ private fun ReaderPageCanvas(
         .coerceIn(0f, 1f)
     val pageOverallPercent = (pageOverallFraction * 100f).toInt()
 
-    val latestOnAnimateToPage by rememberUpdatedState(onAnimateToPage)
-    val latestPageLines by rememberUpdatedState(pageLines)
-    val latestFocusedLine by rememberUpdatedState(safeFocusedLineIdx)
-    val haptic = LocalHapticFeedback.current
-    val dialTracker = remember { FocusDialTracker(focusLineSensitivity) }
-    dialTracker.setSensitivity(focusLineSensitivity)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
             .onGloballyPositioned { rootWindowPos = it.positionInWindow() }
-            .pointerInput(pageItem.stableKey, showFocusStepper, focusLineSensitivity) {
-                if (!showFocusStepper || pendingSelection != null) return@pointerInput
-                var accDx = 0f
-                var accDy = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        dialTracker.reset()
-                        accDx = 0f
-                        accDy = 0f
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        accDx += dragAmount.x
-                        accDy += dragAmount.y
-                        val steps = dialTracker.onDragDelta(accDx, accDy)
-                        if (accDx * accDx + accDy * accDy >= 100f) {
-                            accDx = 0f
-                            accDy = 0f
-                        }
-                        if (steps != 0) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val lines = latestPageLines
-                            if (lines.isNotEmpty()) {
-                                val current = latestFocusedLine
-                                val target = current + steps
-                                when {
-                                    target < 0 -> {
-                                        if (pageIndexInPager > 0) {
-                                            latestOnAnimateToPage(pageIndexInPager - 1)
-                                        } else {
-                                            focusedLineIndex = 0
-                                        }
-                                    }
-                                    target >= lines.size -> {
-                                        if (pageIndexInPager + 1 < totalPagerCount) {
-                                            latestOnAnimateToPage(pageIndexInPager + 1)
-                                        } else {
-                                            focusedLineIndex = lines.lastIndex
-                                        }
-                                    }
-                                    else -> {
-                                        focusedLineIndex = target
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    onDragEnd = { dialTracker.reset() },
-                    onDragCancel = { dialTracker.reset() }
-                )
-            }
             .pointerInput(pageItem.stableKey) {
                 detectTapGestures { offset ->
                     if (latestPendingSelection != null) {
