@@ -23,6 +23,13 @@ enum class BookshelfFilter(val label: String) {
     FINISHED("已读完")
 }
 
+sealed interface LlmConnectionTestState {
+    data object Idle : LlmConnectionTestState
+    data object Testing : LlmConnectionTestState
+    data class Success(val message: String) : LlmConnectionTestState
+    data class Error(val message: String) : LlmConnectionTestState
+}
+
 data class BookshelfUiState(
     val books: List<Book> = emptyList(),
     val isLoading: Boolean = true,
@@ -39,7 +46,8 @@ data class BookshelfUiState(
     val infoBook: Book? = null,
     val importProgress: ImportProgress? = null,
     val pendingDeleteBook: Book? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val llmTestState: LlmConnectionTestState = LlmConnectionTestState.Idle
 ) {
     val isImporting: Boolean
         get() = importProgress != null &&

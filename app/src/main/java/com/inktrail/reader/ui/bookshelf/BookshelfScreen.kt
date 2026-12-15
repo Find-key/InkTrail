@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Texture
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,6 +95,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -185,7 +190,10 @@ fun BookshelfRoute(
         onRequestDeleteBook = viewModel::requestDeleteBook,
         onConfirmDeleteBook = viewModel::confirmDeleteBook,
         onDismissDeleteDialog = viewModel::dismissDeleteDialog,
-        onClearError = viewModel::clearError
+        onClearError = viewModel::clearError,
+        onSaveLlmConfig = viewModel::saveLlmConfig,
+        onTestLlmConnection = viewModel::testLlmConnection,
+        onResetLlmTestState = viewModel::resetLlmTestState
     )
 }
 
@@ -218,7 +226,10 @@ fun BookshelfScreen(
     onRequestDeleteBook: (Book) -> Unit,
     onConfirmDeleteBook: () -> Unit,
     onDismissDeleteDialog: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onResetLlmTestState: () -> Unit
 ) {
     val tokens = LocalInkDesignTokens.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -302,6 +313,10 @@ fun BookshelfScreen(
                     onUpdateMergeBlankLines = onUpdateMergeBlankLines,
                     onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
                     onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
+                    llmTestState = uiState.llmTestState,
+                    onSaveLlmConfig = onSaveLlmConfig,
+                    onTestLlmConnection = onTestLlmConnection,
+                    onResetLlmTestState = onResetLlmTestState,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -801,6 +816,10 @@ private fun HomeSettingsPage(
     onUpdateMergeBlankLines: (Boolean) -> Unit,
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
+    llmTestState: LlmConnectionTestState,
+    onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onResetLlmTestState: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalInkDesignTokens.current
@@ -1014,6 +1033,134 @@ private fun HomeSettingsPage(
                     checked = preferences.addCjkSpacing,
                     onCheckedChange = onUpdateAddCjkSpacing
                 )
+            }
+        }
+
+        InkBoxedGroup(sectionTitle = "AI 助手配置") {
+            var baseUrlInput by remember(preferences.llmBaseUrl) {
+                mutableStateOf(preferences.llmBaseUrl)
+            }
+            var apiKeyInput by remember(preferences.llmApiKey) {
+                mutableStateOf(preferences.llmApiKey)
+            }
+            var modelInput by remember(preferences.llmModel) {
+                mutableStateOf(preferences.llmModel)
+            }
+            var showApiKey by remember { mutableStateOf(false) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "OpenAI 兼容接口（支持 DeepSeek / OpenAI / 本地模型）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedTextField(
+                    value = baseUrlInput,
+                    onValueChange = {
+                        baseUrlInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("API Base URL") },
+                    placeholder = { Text("https://api.openai.com/v1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("API Key") },
+                    placeholder = { Text("sk-...") },
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                            Icon(
+                                imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showApiKey) "隐藏密钥" else "显示密钥"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                OutlinedTextField(
+                    value = modelInput,
+                    onValueChange = {
+                        modelInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("模型名称") },
+                    placeholder = { Text("gpt-4o-mini / deepseek-chat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    InkTieredButton(
+                        label = "保存配置",
+                        tier = InkButtonTier.SECONDARY,
+                        onClick = { onSaveLlmConfig(baseUrlInput, apiKeyInput, modelInput) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    InkTieredButton(
+                        label = if (llmTestState is LlmConnectionTestState.Testing) "测试中..." else "保存并测试",
+                        tier = InkButtonTier.PRIMARY,
+                        onClick = {
+                            if (llmTestState !is LlmConnectionTestState.Testing) {
+                                onTestLlmConnection(baseUrlInput, apiKeyInput, modelInput)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                when (llmTestState) {
+                    LlmConnectionTestState.Idle -> Unit
+                    LlmConnectionTestState.Testing -> {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    is LlmConnectionTestState.Success -> {
+                        Text(
+                            text = llmTestState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    is LlmConnectionTestState.Error -> {
+                        Text(
+                            text = llmTestState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
 

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BrightnessMedium
@@ -156,6 +157,7 @@ import com.inktrail.reader.ui.components.InkButtonTier
 import com.inktrail.reader.ui.components.InkSlider
 import com.inktrail.reader.ui.components.InkTieredButton
 import com.inktrail.reader.ui.reader.components.AddNoteForSelectionDialog
+import com.inktrail.reader.ui.reader.components.AiAssistantSheet
 import com.inktrail.reader.ui.reader.components.AnnotationsListSheet
 import com.inktrail.reader.ui.reader.components.BookSearchSheet
 import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
@@ -234,6 +236,9 @@ fun ReaderRoute(
         onOpenTypographySettings = viewModel::openTypographySettings,
         onOpenSearchSheet = viewModel::openSearchSheet,
         onOpenAnnotationsSheet = viewModel::openAnnotationsSheet,
+        onOpenAiSheet = viewModel::openAiSheet,
+        onGeneratePlotSummary = viewModel::generatePlotSummary,
+        onGenerateCharacterGraph = viewModel::generateCharacterGraph,
         onClosePanel = viewModel::closeActivePanel,
         onSelectChapter = { idx ->
             viewModel.jumpToChapter(idx, 0, recordReturnAnchor = true)
@@ -298,6 +303,9 @@ fun ReaderScreen(
     onOpenTypographySettings: () -> Unit,
     onOpenSearchSheet: () -> Unit,
     onOpenAnnotationsSheet: () -> Unit,
+    onOpenAiSheet: () -> Unit,
+    onGeneratePlotSummary: () -> Unit,
+    onGenerateCharacterGraph: () -> Unit,
     onClosePanel: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     onToggleBookmark: () -> Unit,
@@ -735,6 +743,7 @@ fun ReaderScreen(
             onOpenSearchSheet = onOpenSearchSheet,
             onToggleBookmark = onToggleBookmark,
             onOpenAnnotationsSheet = onOpenAnnotationsSheet,
+            onOpenAiSheet = onOpenAiSheet,
             onOpenChapterDrawer = onOpenChapterDrawer,
             onOpenTypographySettings = onOpenTypographySettings,
             onCycleQuickTheme = onCycleQuickTheme,
@@ -806,6 +815,24 @@ fun ReaderScreen(
             onDeleteAnnotation = onDeleteAnnotation,
             onDismiss = onClosePanel
         )
+
+        if (uiState.activePanel == ReaderPanel.AI_SHEET) {
+            AiAssistantSheet(
+                palette = palette,
+                currentChapterIndex = uiState.currentChapterIndex,
+                currentChapterTitle = uiState.currentChapterTitle,
+                isLlmConfigured = prefs.isLlmConfigured,
+                isGeneratingPlotSummary = uiState.isGeneratingPlotSummary,
+                plotSummaryResult = uiState.plotSummaryResult,
+                plotSummaryError = uiState.plotSummaryError,
+                isGeneratingCharacterGraph = uiState.isGeneratingCharacterGraph,
+                characterGraphResult = uiState.characterGraphResult,
+                characterGraphError = uiState.characterGraphError,
+                onGeneratePlotSummary = onGeneratePlotSummary,
+                onGenerateCharacterGraph = onGenerateCharacterGraph,
+                onDismiss = onClosePanel
+            )
+        }
 
         if (showNoteDialogForSelection) {
             uiState.pendingSelection?.let { selection ->
@@ -2287,6 +2314,7 @@ private fun ReaderOverlayBars(
     onOpenSearchSheet: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenAnnotationsSheet: () -> Unit,
+    onOpenAiSheet: () -> Unit,
     onOpenChapterDrawer: () -> Unit,
     onOpenTypographySettings: () -> Unit,
     onCycleQuickTheme: () -> Unit,
@@ -2360,6 +2388,12 @@ private fun ReaderOverlayBars(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        ReaderPillIconButton(
+                            icon = Icons.Outlined.AutoAwesome,
+                            contentDescription = "AI 阅读助手",
+                            tint = palette.accent,
+                            onClick = onOpenAiSheet
+                        )
                         ReaderPillIconButton(
                             icon = Icons.Outlined.Search,
                             contentDescription = "全书搜索",

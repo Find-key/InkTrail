@@ -19,6 +19,9 @@ import com.inktrail.reader.data.repository.BookRepositoryImpl
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.engine.ai.AiReadingEngine
+import com.inktrail.reader.engine.ai.LlmClient
+import com.inktrail.reader.engine.ai.OpenAiCompatibleClient
 import com.inktrail.reader.engine.annotation.HighlightIntervalManager
 import com.inktrail.reader.engine.cleaner.TextCleaner
 import com.inktrail.reader.engine.encoding.CharsetDetector
@@ -93,6 +96,14 @@ object EngineAndStorageModule {
     @Provides
     @Singleton
     fun provideMobiExtractor(): MobiExtractor = MobiExtractor()
+
+    @Provides
+    @Singleton
+    fun provideLlmClient(): LlmClient = OpenAiCompatibleClient()
+
+    @Provides
+    @Singleton
+    fun provideAiReadingEngine(client: LlmClient): AiReadingEngine = AiReadingEngine(client)
 
     @Provides
     @Singleton

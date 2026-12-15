@@ -13,9 +13,11 @@ import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
+import com.inktrail.reader.engine.ai.LlmConfig
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.paginator.MeasureCallback
 import com.inktrail.reader.engine.paginator.Paginator
@@ -48,6 +50,7 @@ class ReaderViewModel @Inject constructor(
     private val loadChapterPagesUseCase: LoadChapterPagesUseCase,
     private val searchInBookUseCase: SearchInBookUseCase,
     private val manageAnnotationUseCase: ManageAnnotationUseCase,
+    private val aiAssistantUseCase: AiAssistantUseCase,
     private val paginator: Paginator
 ) : ViewModel() {
 
@@ -73,6 +76,8 @@ class ReaderViewModel @Inject constructor(
     private var pendingWindowRebuild = false
     private var loadWindowJob: Job? = null
     private var searchJob: Job? = null
+    private var plotSummaryJob: Job? = null
+    private var characterGraphJob: Job? = null
     private var lastPersistedAnchor: Pair<Int, Int>? = null
     private var allBookAnnotations: List<HighlightRange> = emptyList()
     private var oversizedWarningDismissed = false
@@ -283,6 +288,100 @@ class ReaderViewModel @Inject constructor(
         refreshAnnotationProjection()
         _uiState.update {
             it.copy(isMenuVisible = false, activePanel = ReaderPanel.ANNOTATIONS_SHEET)
+        }
+    }
+
+    fun openAiSheet() {
+        _uiState.update {
+            it.copy(isMenuVisible = false, activePanel = ReaderPanel.AI_SHEET)
+        }
+    }
+
+    fun generatePlotSummary() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        val anchor = ReadingAnchor(
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
+        )
+        plotSummaryJob?.cancel()
+        plotSummaryJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingPlotSummary = true, plotSummaryError = null)
+            }
+            runCatching {
+                aiAssistantUseCase.generatePlotSummary(
+                    config = config,
+                    book = book,
+                    anchor = anchor,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPlotSummary = false,
+                        plotSummaryResult = result,
+                        plotSummaryError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPlotSummary = false,
+                        plotSummaryError = err.message ?: "生成剧情总结失败"
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateCharacterGraph() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        val anchor = ReadingAnchor(
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
+        )
+        characterGraphJob?.cancel()
+        characterGraphJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingCharacterGraph = true, characterGraphError = null)
+            }
+            runCatching {
+                aiAssistantUseCase.generateCharacterGraph(
+                    config = config,
+                    book = book,
+                    anchor = anchor,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCharacterGraph = false,
+                        characterGraphResult = result,
+                        characterGraphError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCharacterGraph = false,
+                        characterGraphError = err.message ?: "生成人物关系图失败"
+                    )
+                }
+            }
         }
     }
 

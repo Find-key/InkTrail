@@ -8,7 +8,9 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.ImportBookUseCase
+import com.inktrail.reader.engine.ai.LlmConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,8 @@ import javax.inject.Inject
 class BookshelfViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val importBookUseCase: ImportBookUseCase,
-    private val preferencesRepository: ReaderPreferencesRepository
+    private val preferencesRepository: ReaderPreferencesRepository,
+    private val aiAssistantUseCase: AiAssistantUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BookshelfUiState())
@@ -233,5 +236,38 @@ class BookshelfViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun saveLlmConfig(baseUrl: String, apiKey: String, model: String) {
+        viewModelScope.launch {
+            preferencesRepository.updateLlmBaseUrl(baseUrl)
+            preferencesRepository.updateLlmApiKey(apiKey)
+            preferencesRepository.updateLlmModel(model)
+        }
+    }
+
+    fun testLlmConnection(baseUrl: String, apiKey: String, model: String) {
+        viewModelScope.launch {
+            preferencesRepository.updateLlmBaseUrl(baseUrl)
+            preferencesRepository.updateLlmApiKey(apiKey)
+            preferencesRepository.updateLlmModel(model)
+            _uiState.update { it.copy(llmTestState = LlmConnectionTestState.Testing) }
+            val config = LlmConfig(baseUrl = baseUrl.trim(), apiKey = apiKey.trim(), model = model.trim())
+            runCatching {
+                aiAssistantUseCase.testConnection(config)
+            }.onSuccess { reply ->
+                _uiState.update {
+                    it.copy(llmTestState = LlmConnectionTestState.Success("连接成功（响应：${reply.take(24)}）"))
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(llmTestState = LlmConnectionTestState.Error(err.message ?: "连接失败"))
+                }
+            }
+        }
+    }
+
+    fun resetLlmTestState() {
+        _uiState.update { it.copy(llmTestState = LlmConnectionTestState.Idle) }
     }
 }

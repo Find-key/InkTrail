@@ -50,4 +50,10 @@ interface ReaderPreferencesRepository {
     suspend fun updateUseDynamicColor(enabled: Boolean)
 
     suspend fun updateEinkMode(enabled: Boolean)
+
+    suspend fun updateLlmBaseUrl(baseUrl: String)
+
+    suspend fun updateLlmApiKey(apiKey: String)
+
+    suspend fun updateLlmModel(model: String)
 }

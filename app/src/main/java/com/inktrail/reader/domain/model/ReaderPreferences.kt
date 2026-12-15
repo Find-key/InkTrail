@@ -49,8 +49,13 @@ data class ReaderPreferences(
     val focusLineMode: Boolean = false,
     val spoilerFreeMode: Boolean = false,
     val useDynamicColor: Boolean = true,
-    val einkMode: Boolean = false
+    val einkMode: Boolean = false,
+    val llmBaseUrl: String = DEFAULT_LLM_BASE_URL,
+    val llmApiKey: String = "",
+    val llmModel: String = DEFAULT_LLM_MODEL
 ) {
+    val isLlmConfigured: Boolean
+        get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()
     val resolvedReaderTheme: ReaderTheme
         get() = if (einkMode) ReaderTheme.E_INK else theme
 
@@ -82,5 +87,8 @@ data class ReaderPreferences(
         const val FOLLOW_SYSTEM_BRIGHTNESS = -1f
         const val MIN_BRIGHTNESS = 0.05f
         const val MAX_BRIGHTNESS = 1.0f
+
+        const val DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1"
+        const val DEFAULT_LLM_MODEL = "gpt-4o-mini"
     }
 }

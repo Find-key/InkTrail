@@ -5,6 +5,7 @@ import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.ImportBookUseCase
 import io.mockk.coVerify
 import io.mockk.every
@@ -71,7 +72,7 @@ class BookshelfViewModelTest {
         val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
         every { prefsRepo.preferences } returns prefsFlow
 
-        val vm = BookshelfViewModel(repo, importUseCase, prefsRepo)
+        val vm = BookshelfViewModel(repo, importUseCase, prefsRepo, mockk<AiAssistantUseCase>(relaxed = true))
 
         assertFalse(vm.uiState.value.isLoading)
         assertEquals(1, vm.uiState.value.books.size)

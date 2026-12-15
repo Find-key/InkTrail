@@ -77,7 +77,10 @@ class ReaderPreferencesDataStore @Inject constructor(
                 focusLineMode = prefs[Keys.FOCUS_LINE_MODE] ?: false,
                 spoilerFreeMode = prefs[Keys.SPOILER_FREE_MODE] ?: false,
                 useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
-                einkMode = prefs[Keys.EINK_MODE] ?: false
+                einkMode = prefs[Keys.EINK_MODE] ?: false,
+                llmBaseUrl = prefs[Keys.LLM_BASE_URL] ?: ReaderPreferences.DEFAULT_LLM_BASE_URL,
+                llmApiKey = prefs[Keys.LLM_API_KEY] ?: "",
+                llmModel = prefs[Keys.LLM_MODEL] ?: ReaderPreferences.DEFAULT_LLM_MODEL
             )
         }
 
@@ -186,6 +189,18 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.EINK_MODE] = enabled }
     }
 
+    override suspend fun updateLlmBaseUrl(baseUrl: String) {
+        dataStore.edit { it[Keys.LLM_BASE_URL] = baseUrl.trim() }
+    }
+
+    override suspend fun updateLlmApiKey(apiKey: String) {
+        dataStore.edit { it[Keys.LLM_API_KEY] = apiKey.trim() }
+    }
+
+    override suspend fun updateLlmModel(model: String) {
+        dataStore.edit { it[Keys.LLM_MODEL] = model.trim() }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -208,5 +223,8 @@ class ReaderPreferencesDataStore @Inject constructor(
         val SPOILER_FREE_MODE = booleanPreferencesKey("spoiler_free_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val EINK_MODE = booleanPreferencesKey("eink_mode")
+        val LLM_BASE_URL = stringPreferencesKey("llm_base_url")
+        val LLM_API_KEY = stringPreferencesKey("llm_api_key")
+        val LLM_MODEL = stringPreferencesKey("llm_model")
     }
 }
