@@ -114,6 +114,8 @@ fun InkSlider(
     val latestRange by rememberUpdatedState(safeRange)
     val latestSteps by rememberUpdatedState(steps)
 
+    val isEink = LocalInkDesignTokens.current.isEink
+
     fun finishActiveDrag() {
         if (!dragSession.active) return
         dragSession.active = false
@@ -141,7 +143,11 @@ fun InkSlider(
     }
 
     val thumbRadiusTarget = if (enabled && isDragging) 9.5.dp else 7.5.dp
-    val thumbRadius by animateDpAsState(targetValue = thumbRadiusTarget, label = "thumbRadius")
+    val thumbRadius by animateDpAsState(
+        targetValue = if (isEink) 7.5.dp else thumbRadiusTarget,
+        label = "thumbRadius"
+    )
+    val effectiveThumbRadius = if (isEink) thumbRadiusTarget else thumbRadius
 
     val span = (safeRange.endInclusive - safeRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((coercedValue - safeRange.start) / span).coerceIn(0f, 1f)
@@ -260,7 +266,7 @@ fun InkSlider(
 
             // Thumb halo while dragging
             val thumbX = pad + activeW
-            val tRadiusPx = thumbRadius.toPx()
+            val tRadiusPx = effectiveThumbRadius.toPx()
             if (enabled && isDragging) {
                 drawCircle(
                     color = activeTrackColor.copy(alpha = 0.18f),

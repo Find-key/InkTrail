@@ -38,5 +38,7 @@ interface BookRepository {
 
     suspend fun setBookCoverFromImageUri(bookId: String, uriString: String): String
 
+    suspend fun addReadingTime(bookId: String, deltaSeconds: Long)
+
     suspend fun deleteBook(bookId: String)
 }

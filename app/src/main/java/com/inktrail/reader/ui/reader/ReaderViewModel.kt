@@ -15,10 +15,14 @@ import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
+import com.inktrail.reader.engine.ai.LlmConfig
+import com.inktrail.reader.engine.ai.TermReference
 import com.inktrail.reader.engine.cleaner.MappingBias
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.paginator.MeasureCallback
 import com.inktrail.reader.engine.paginator.PaginationCancelledException
@@ -57,6 +61,7 @@ class ReaderViewModel @Inject constructor(
     private val loadChapterPagesUseCase: LoadChapterPagesUseCase,
     private val searchInBookUseCase: SearchInBookUseCase,
     private val manageAnnotationUseCase: ManageAnnotationUseCase,
+    private val aiAssistantUseCase: AiAssistantUseCase,
     private val paginator: Paginator
 ) : ViewModel() {
 
@@ -93,6 +98,14 @@ class ReaderViewModel @Inject constructor(
     private var preloadJob: Job? = null
     private var activeRefreshGeneration = 0L
     private var searchJob: Job? = null
+    private var plotSummaryJob: Job? = null
+    private var characterGraphJob: Job? = null
+    private var termExplainJob: Job? = null
+    private var lastTermSelection: TextSelectionState? = null
+    private var readingTimerJob: Job? = null
+    private var activeSessionStartMs: Long? = null
+    private var unpersistedReadingSeconds: Long = 0L
+    private var lastPersistedAnchor: Pair<Int, Int>? = null
     private var lastReadAtTouched = false
     private var lastReadAtJob: Job? = null
     private var allBookAnnotations: List<HighlightRange> = emptyList()
@@ -162,7 +175,8 @@ class ReaderViewModel @Inject constructor(
                         prevPrefs.horizontalMarginDp != prefs.horizontalMarginDp ||
                         prevPrefs.paragraphSpacingDp != prefs.paragraphSpacingDp ||
                         prevPrefs.fontFamily != prefs.fontFamily ||
-                        prevPrefs.justifiedAlignment != prefs.justifiedAlignment
+                        prevPrefs.justifiedAlignment != prefs.justifiedAlignment ||
+                        prevPrefs.chineseConversionMode != prefs.chineseConversionMode
                 val spoilerChanged = prevPrefs.spoilerFreeMode != prefs.spoilerFreeMode
 
                 _uiState.update {
@@ -429,6 +443,207 @@ class ReaderViewModel @Inject constructor(
         refreshAnnotationProjection()
         _uiState.update {
             it.copy(isMenuVisible = false, activePanel = ReaderPanel.ANNOTATIONS_SHEET)
+        }
+    }
+
+    fun openAiSheet() {
+        _uiState.update {
+            it.copy(isMenuVisible = false, activePanel = ReaderPanel.AI_SHEET)
+        }
+    }
+
+    fun explainSelectedTerm() {
+        val selection = _uiState.value.pendingSelection ?: return
+        runTermExplanation(selection)
+    }
+
+    fun retryExplainTerm() {
+        val selection = lastTermSelection ?: return
+        runTermExplanation(selection)
+    }
+
+    private fun runTermExplanation(selection: TextSelectionState) {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val term = selection.selectedText.trim()
+        if (term.isEmpty()) return
+        lastTermSelection = selection
+
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        termExplainJob?.cancel()
+        _uiState.update {
+            it.copy(
+                pendingSelection = null,
+                isMenuVisible = false,
+                activePanel = ReaderPanel.TERM_EXPLANATION_SHEET,
+                termQuery = term,
+                isExplainingTerm = true,
+                termExplanationResult = null,
+                termExplanationError = null,
+                isTermExplanationSaved = false
+            )
+        }
+        termExplainJob = viewModelScope.launch {
+            runCatching {
+                aiAssistantUseCase.explainTerm(
+                    config = config,
+                    book = book,
+                    term = term,
+                    selectionChapterIndex = selection.chapterIndex,
+                    selectionStartOffset = selection.startOffset,
+                    selectionEndOffset = selection.endOffset,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isExplainingTerm = false,
+                        termExplanationResult = result,
+                        termExplanationError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isExplainingTerm = false,
+                        termExplanationError = err.message ?: "AI 释义生成失败"
+                    )
+                }
+            }
+        }
+    }
+
+    fun jumpToTermReference(ref: TermReference) {
+        jumpToChapter(
+            chapterIndex = ref.chapterIndex,
+            targetCharOffset = ref.charOffset,
+            recordReturnAnchor = true
+        )
+    }
+
+    fun saveTermExplanationToNotes() {
+        val sel = lastTermSelection ?: return
+        val result = _uiState.value.termExplanationResult ?: return
+        val noteContent = buildString {
+            append("【AI 释义 · ${result.sourceLabel}】\n")
+            append(result.explanation)
+            if (result.references.isNotEmpty()) {
+                append("\n\n前文引用：\n")
+                result.references.take(3).forEach { ref ->
+                    append("· [${ref.chapterTitle}] ${ref.quote}\n")
+                }
+            }
+        }.trim()
+
+        viewModelScope.launch {
+            manageAnnotationUseCase.addOrMergeHighlight(
+                bookId = bookId,
+                chapterIndex = sel.chapterIndex,
+                startOffset = sel.startOffset,
+                endOffset = sel.endOffset,
+                selectedText = sel.selectedText,
+                colorHex = AI_EXPLANATION_HIGHLIGHT_COLOR,
+                noteContent = noteContent
+            )
+            _uiState.update {
+                it.copy(
+                    isTermExplanationSaved = true,
+                    statusMessage = "已收藏 AI 解释到笔记"
+                )
+            }
+        }
+    }
+
+    fun generatePlotSummary() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        val anchor = ReadingAnchor(
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
+        )
+        plotSummaryJob?.cancel()
+        plotSummaryJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingPlotSummary = true, plotSummaryError = null)
+            }
+            runCatching {
+                aiAssistantUseCase.generatePlotSummary(
+                    config = config,
+                    book = book,
+                    anchor = anchor,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPlotSummary = false,
+                        plotSummaryResult = result,
+                        plotSummaryError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPlotSummary = false,
+                        plotSummaryError = err.message ?: "生成剧情总结失败"
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateCharacterGraph() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val prefs = state.preferences
+        val config = LlmConfig(
+            baseUrl = prefs.llmBaseUrl,
+            apiKey = prefs.llmApiKey,
+            model = prefs.llmModel
+        )
+        val anchor = ReadingAnchor(
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
+        )
+        characterGraphJob?.cancel()
+        characterGraphJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(isGeneratingCharacterGraph = true, characterGraphError = null)
+            }
+            runCatching {
+                aiAssistantUseCase.generateCharacterGraph(
+                    config = config,
+                    book = book,
+                    anchor = anchor,
+                    cleanerOptions = prefs.toTextCleanerOptions()
+                )
+            }.onSuccess { result ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCharacterGraph = false,
+                        characterGraphResult = result,
+                        characterGraphError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isGeneratingCharacterGraph = false,
+                        characterGraphError = err.message ?: "生成人物关系图失败"
+                    )
+                }
+            }
         }
     }
 
@@ -886,8 +1101,20 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateNormalizeParagraphIndent(enabled) }
     }
 
+    fun updateChineseConversionMode(mode: ChineseConversionMode) {
+        viewModelScope.launch { preferencesRepository.updateChineseConversionMode(mode) }
+    }
+
     fun updateFocusLineMode(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateFocusLineMode(enabled) }
+    }
+
+    fun updateFocusLineSensitivity(sensitivity: Float) {
+        viewModelScope.launch { preferencesRepository.updateFocusLineSensitivity(sensitivity) }
+    }
+
+    fun markReaderGuideSeen() {
+        viewModelScope.launch { preferencesRepository.updateHasSeenReaderGuide(true) }
     }
 
     fun dismissOversizedLineWarning() {
@@ -1248,7 +1475,52 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    fun onReadingForegroundChanged(isForeground: Boolean) {
+        if (isForeground) {
+            if (activeSessionStartMs == null) {
+                activeSessionStartMs = System.currentTimeMillis()
+            }
+            if (readingTimerJob?.isActive != true) {
+                readingTimerJob = viewModelScope.launch {
+                    while (true) {
+                        kotlinx.coroutines.delay(5_000L)
+                        tickReadingTime(forceFlush = unpersistedReadingSeconds >= 10L)
+                    }
+                }
+            }
+        } else {
+            readingTimerJob?.cancel()
+            readingTimerJob = null
+            tickReadingTime(forceFlush = true)
+            activeSessionStartMs = null
+        }
+    }
+
+    private fun tickReadingTime(forceFlush: Boolean) {
+        val startedAt = activeSessionStartMs ?: return
+        val now = System.currentTimeMillis()
+        val deltaSec = ((now - startedAt) / 1000L).coerceAtLeast(0L)
+        if (deltaSec > 0L) {
+            activeSessionStartMs = startedAt + deltaSec * 1000L
+            unpersistedReadingSeconds += deltaSec
+            _uiState.update { it.copy(sessionReadingSeconds = it.sessionReadingSeconds + deltaSec) }
+        }
+        if (forceFlush && unpersistedReadingSeconds > 0L) {
+            val toPersist = unpersistedReadingSeconds
+            unpersistedReadingSeconds = 0L
+            persistScope.launch {
+                runCatching {
+                    bookRepository.addReadingTime(bookId, toPersist)
+                    preferencesRepository.addReadingTime(toPersist)
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
+        readingTimerJob?.cancel()
+        tickReadingTime(forceFlush = true)
+        activeSessionStartMs = null
         preloadJob?.cancel()
         preloadJob = null
         activeLoadJob?.cancel()
@@ -1282,6 +1554,7 @@ class ReaderViewModel @Inject constructor(
 
     companion object {
         private const val OVERSIZED_LINE_CHAR_THRESHOLD = 4000
+        private const val AI_EXPLANATION_HIGHLIGHT_COLOR = 0xFF93C5FDL
         private val SENTENCE_BOUNDARY_CHARS = setOf('。', '！', '？', '；', '\n', '.', '!', '?', ';')
         private val CLAUSE_BOUNDARY_CHARS = setOf('，', ',', '、', '：', ':', '”', '」')
 

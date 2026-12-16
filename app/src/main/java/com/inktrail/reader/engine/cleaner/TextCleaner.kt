@@ -1,5 +1,9 @@
 package com.inktrail.reader.engine.cleaner
 
+import com.inktrail.reader.engine.converter.ChineseConversionMode
+import com.inktrail.reader.engine.converter.ChineseScriptConverter
+import com.inktrail.reader.engine.importer.InlineImageMarker
+
 /**
  * Configuration options for text layout cleaning.
  * When [enabled] is false, [TextCleaner.clean] returns the raw text verbatim.
@@ -9,7 +13,8 @@ data class TextCleanerOptions(
     val mergeBlankLines: Boolean = true,
     val fixHardLineBreaks: Boolean = true,
     val addCjkSpacing: Boolean = true,
-    val normalizeParagraphIndent: Boolean = false
+    val normalizeParagraphIndent: Boolean = false,
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE
 )
 
 /**
@@ -20,8 +25,9 @@ class TextCleaner {
     private val mappingSteps = TextCleanerMappingSteps(this)
 
     fun clean(rawText: String, options: TextCleanerOptions = TextCleanerOptions()): String {
-        if (!options.enabled || rawText.isEmpty()) {
-            return rawText
+        if (rawText.isEmpty()) return rawText
+        if (!options.enabled) {
+            return ChineseScriptConverter.convert(rawText, options.chineseConversionMode)
         }
 
         val normalizedNewlines = rawText
@@ -49,7 +55,7 @@ class TextCleaner {
             result = applyParagraphIndent(result)
         }
 
-        return result
+        return ChineseScriptConverter.convert(result, options.chineseConversionMode)
     }
 
     fun cleanWithMapping(
@@ -82,7 +88,8 @@ class TextCleaner {
         if (hasLeadingIndent(nextLine)) return false
 
         val nextTrimmed = nextLine.trimStart()
-        // Do not merge headings, dividers, dialogue openings, or list bullets.
+        // Do not merge headings, dividers, image markers, dialogue openings, or list bullets.
+        if (InlineImageMarker.isMarker(currentTrimmed) || InlineImageMarker.isMarker(nextTrimmed)) return false
         if (isHeadingOrDivider(currentTrimmed) || isHeadingOrDivider(nextTrimmed)) return false
         if (startsNewParagraphConstruct(nextTrimmed)) return false
 
@@ -132,21 +139,57 @@ class TextCleaner {
 
     private fun insertCjkLatinSpacing(text: String): String {
         if (text.length < 2) return text
+        if (InlineImageMarker.containsMarker(text)) {
+            return text.split('\n').joinToString("\n") { line ->
+                if (InlineImageMarker.isMarker(line)) line else insertCjkLatinSpacingPlain(line)
+            }
+        }
+        return insertCjkLatinSpacingPlain(text)
+    }
+
+    private fun insertCjkLatinSpacingPlain(text: String): String {
+        if (text.length < 2) return text
         val sb = StringBuilder(text.length + text.length / 16)
-        for (i in text.indices) {
+        // Inline emphasis sentinels are zero-width metadata; skip them when deciding whether a
+        // space is needed, otherwise styles would silently inject spaces into the prose.
+        var pendingSentinels = StringBuilder()
+        var lastVisible: Char? = null
+        var i = 0
+        while (i < text.length) {
             val curr = text[i]
-            if (i > 0) {
-                val prev = text[i - 1]
+            if (isInlineSentinel(curr)) {
+                // Consume the sentinel together with its one-char tag (e.g. "\u0001B").
+                pendingSentinels.append(curr)
+                if (i + 1 < text.length) {
+                    pendingSentinels.append(text[i + 1])
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            val prev = lastVisible
+            if (prev != null) {
                 if ((isCjkIdeographOrKana(prev) && isLatinOrDigit(curr)) ||
                     (isLatinOrDigit(prev) && isCjkIdeographOrKana(curr))
                 ) {
                     sb.append(' ')
                 }
             }
+            if (pendingSentinels.isNotEmpty()) {
+                sb.append(pendingSentinels)
+                pendingSentinels = StringBuilder()
+            }
             sb.append(curr)
+            lastVisible = curr
+            i++
         }
+        sb.append(pendingSentinels)
         return sb.toString()
     }
+
+    /** Zero-width inline markers (emphasis) that must not influence spacing/indent decisions. */
+    private fun isInlineSentinel(ch: Char): Boolean = ch == '\u0001' 
 
     private fun applyParagraphIndent(text: String): String {
         val lines = text.split('\n')
@@ -155,7 +198,7 @@ class TextCleaner {
                 ""
             } else {
                 val stripped = line.trimStart { it == ' ' || it == '\t' || it == '\u3000' }
-                if (isHeadingOrDivider(stripped)) {
+                if (isHeadingOrDivider(stripped) || InlineImageMarker.isMarker(stripped)) {
                     stripped
                 } else {
                     "\u3000\u3000$stripped"

@@ -19,9 +19,14 @@ import com.inktrail.reader.data.repository.BookRepositoryImpl
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.engine.ai.AiReadingEngine
+import com.inktrail.reader.engine.ai.LlmClient
+import com.inktrail.reader.engine.ai.OpenAiCompatibleClient
 import com.inktrail.reader.engine.annotation.HighlightIntervalManager
 import com.inktrail.reader.engine.cleaner.TextCleaner
 import com.inktrail.reader.engine.encoding.CharsetDetector
+import com.inktrail.reader.engine.importer.EpubExtractor
+import com.inktrail.reader.engine.importer.MobiExtractor
 import com.inktrail.reader.engine.paginator.Paginator
 import com.inktrail.reader.engine.search.BookSearchEngine
 import com.inktrail.reader.engine.splitter.ChapterSplitter
@@ -106,6 +111,22 @@ object EngineAndStorageModule {
 
     @Provides
     @Singleton
+    fun provideEpubExtractor(): EpubExtractor = EpubExtractor()
+
+    @Provides
+    @Singleton
+    fun provideMobiExtractor(): MobiExtractor = MobiExtractor()
+
+    @Provides
+    @Singleton
+    fun provideLlmClient(): LlmClient = OpenAiCompatibleClient()
+
+    @Provides
+    @Singleton
+    fun provideAiReadingEngine(client: LlmClient): AiReadingEngine = AiReadingEngine(client)
+
+    @Provides
+    @Singleton
     fun provideInkTrailDatabase(
         @ApplicationContext context: Context
     ): InkTrailDatabase = Room.databaseBuilder(
@@ -114,7 +135,9 @@ object EngineAndStorageModule {
         InkTrailDatabase.DATABASE_NAME
     ).addMigrations(
         InkTrailDatabase.MIGRATION_1_2,
-        InkTrailDatabase.MIGRATION_2_3
+        InkTrailDatabase.MIGRATION_2_3,
+        InkTrailDatabase.MIGRATION_3_4,
+        InkTrailDatabase.MIGRATION_4_5
     ).build()
 
     @Provides

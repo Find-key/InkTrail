@@ -1,6 +1,7 @@
 package com.inktrail.reader.domain.model
 
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 
 enum class ReaderFontFamily(val displayName: String) {
     WENKAI("霞鹜文楷"),
@@ -49,8 +50,19 @@ data class ReaderPreferences(
     val focusLineMode: Boolean = false,
     val spoilerFreeMode: Boolean = false,
     val useDynamicColor: Boolean = DEFAULT_USE_DYNAMIC_COLOR,
-    val einkMode: Boolean = false
+    val einkMode: Boolean = false,
+    val llmBaseUrl: String = DEFAULT_LLM_BASE_URL,
+    val llmApiKey: String = "",
+    val llmModel: String = DEFAULT_LLM_MODEL,
+    val totalReadingSeconds: Long = 0L,
+    val todayReadingSeconds: Long = 0L,
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE,
+    val focusLineSensitivity: Float = DEFAULT_FOCUS_LINE_SENSITIVITY,
+    val hasSeenReaderGuide: Boolean = false
 ) {
+    val isLlmConfigured: Boolean
+        get() = llmBaseUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()
+
     /**
      * User's preferred non-E-Ink reading paper palette, preserved even when global [einkMode] is active.
      */
@@ -69,7 +81,8 @@ data class ReaderPreferences(
         mergeBlankLines = mergeBlankLines,
         fixHardLineBreaks = fixHardLineBreaks,
         addCjkSpacing = addCjkSpacing,
-        normalizeParagraphIndent = normalizeParagraphIndent
+        normalizeParagraphIndent = normalizeParagraphIndent,
+        chineseConversionMode = chineseConversionMode
     )
 
     companion object {
@@ -92,6 +105,13 @@ data class ReaderPreferences(
         const val FOLLOW_SYSTEM_BRIGHTNESS = -1f
         const val MIN_BRIGHTNESS = 0.05f
         const val MAX_BRIGHTNESS = 1.0f
+
+        const val DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1"
+        const val DEFAULT_LLM_MODEL = "gpt-4o-mini"
+
+        const val DEFAULT_FOCUS_LINE_SENSITIVITY = 1.0f
+        const val MIN_FOCUS_LINE_SENSITIVITY = 0.5f
+        const val MAX_FOCUS_LINE_SENSITIVITY = 2.5f
 
         const val DEFAULT_USE_DYNAMIC_COLOR = false
     }

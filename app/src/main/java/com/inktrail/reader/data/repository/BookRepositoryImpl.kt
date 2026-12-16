@@ -109,6 +109,13 @@ class BookRepositoryImpl @Inject constructor(
             savedPath
         }
 
+    override suspend fun addReadingTime(bookId: String, deltaSeconds: Long) =
+        withContext(ioDispatcher) {
+            if (deltaSeconds > 0L) {
+                bookDao.addReadingTime(bookId, deltaSeconds)
+            }
+        }
+
     override suspend fun deleteBook(bookId: String) = withContext(ioDispatcher) {
         val existing = bookDao.getBookById(bookId)
         bookDao.deleteBookById(bookId)

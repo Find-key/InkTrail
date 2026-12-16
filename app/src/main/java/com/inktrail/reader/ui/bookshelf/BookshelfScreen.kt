@@ -42,6 +42,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -57,6 +59,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Texture
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -67,6 +72,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -88,6 +94,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,6 +108,7 @@ import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.domain.model.formatReadingDuration
 import com.inktrail.reader.ui.components.InkActionRow
 import com.inktrail.reader.ui.components.InkAlertDialog
 import com.inktrail.reader.ui.components.InkBoxedGroup
@@ -152,7 +161,16 @@ fun BookshelfRoute(
     BookshelfScreen(
         uiState = uiState,
         onImportClick = {
-            openDocumentLauncher.launch(arrayOf("text/plain", "text/*"))
+            openDocumentLauncher.launch(
+                arrayOf(
+                    "text/plain",
+                    "text/*",
+                    "application/epub+zip",
+                    "application/x-mobipocket-ebook",
+                    "application/vnd.amazon.ebook",
+                    "application/octet-stream"
+                )
+            )
         },
         onOpenBook = onOpenBook,
         onSelectHomeTab = viewModel::selectHomeTab,
@@ -182,7 +200,11 @@ fun BookshelfRoute(
         onRequestDeleteBook = viewModel::requestDeleteBook,
         onConfirmDeleteBook = viewModel::confirmDeleteBook,
         onDismissDeleteDialog = viewModel::dismissDeleteDialog,
-        onClearError = viewModel::clearError
+        onClearError = viewModel::clearError,
+        onSaveLlmConfig = viewModel::saveLlmConfig,
+        onTestLlmConnection = viewModel::testLlmConnection,
+        onResetLlmTestState = viewModel::resetLlmTestState,
+        onReplayReaderGuide = viewModel::replayReaderGuide
     )
 }
 
@@ -215,7 +237,11 @@ fun BookshelfScreen(
     onRequestDeleteBook: (Book) -> Unit,
     onConfirmDeleteBook: () -> Unit,
     onDismissDeleteDialog: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onResetLlmTestState: () -> Unit,
+    onReplayReaderGuide: () -> Unit
 ) {
     val tokens = LocalInkDesignTokens.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -237,16 +263,16 @@ fun BookshelfScreen(
             }
         },
         topBar = {
-            if (uiState.selectedTab == HomeTab.BOOKSHELF) {
-                ReadestReadYouTopBar(
+            when (uiState.selectedTab) {
+                HomeTab.BOOKSHELF -> ReadestReadYouTopBar(
                     uiState = uiState,
                     onSearchQueryChange = onSearchQueryChange,
                     onUpdateSortOrder = onUpdateSortOrder,
                     onToggleLayoutMode = onToggleLayoutMode,
                     onUpdateFilter = onUpdateFilter
                 )
-            } else {
-                HomeSettingsTopBar()
+                HomeTab.STATS -> HomeTitleTopBar(title = "阅读统计")
+                HomeTab.SETTINGS -> HomeTitleTopBar(title = "设置")
             }
         },
         bottomBar = {
@@ -287,26 +313,40 @@ fun BookshelfScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (uiState.selectedTab == HomeTab.SETTINGS) {
-                HomeSettingsPage(
-                    bookCount = uiState.books.size,
-                    preferences = uiState.preferences,
-                    onUpdateEinkMode = onUpdateEinkMode,
-                    onUpdateUseDynamicColor = onUpdateUseDynamicColor,
-                    onUpdateTheme = onUpdateTheme,
-                    onUpdatePageTurnMode = onUpdatePageTurnMode,
-                    onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
-                    onUpdateSpoilerFreeMode = onUpdateSpoilerFreeMode,
-                    onUpdateShowPaperTexture = onUpdateShowPaperTexture,
-                    onUpdateShowBottomProgressLine = onUpdateShowBottomProgressLine,
-                    onUpdateCleanerEnabled = onUpdateCleanerEnabled,
-                    onUpdateMergeBlankLines = onUpdateMergeBlankLines,
-                    onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
-                    onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                when {
+            when (uiState.selectedTab) {
+                HomeTab.STATS -> {
+                    HomeStatsPage(
+                        books = uiState.books,
+                        preferences = uiState.preferences,
+                        onOpenBook = onOpenBook,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                HomeTab.SETTINGS -> {
+                    HomeSettingsPage(
+                        bookCount = uiState.books.size,
+                        preferences = uiState.preferences,
+                        onUpdateEinkMode = onUpdateEinkMode,
+                        onUpdateUseDynamicColor = onUpdateUseDynamicColor,
+                        onUpdateTheme = onUpdateTheme,
+                        onUpdatePageTurnMode = onUpdatePageTurnMode,
+                        onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
+                        onUpdateSpoilerFreeMode = onUpdateSpoilerFreeMode,
+                        onUpdateShowPaperTexture = onUpdateShowPaperTexture,
+                        onUpdateShowBottomProgressLine = onUpdateShowBottomProgressLine,
+                        onUpdateCleanerEnabled = onUpdateCleanerEnabled,
+                        onUpdateMergeBlankLines = onUpdateMergeBlankLines,
+                        onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
+                        onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
+                        llmTestState = uiState.llmTestState,
+                        onSaveLlmConfig = onSaveLlmConfig,
+                        onTestLlmConnection = onTestLlmConnection,
+                        onResetLlmTestState = onResetLlmTestState,
+                        onReplayReaderGuide = onReplayReaderGuide,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                HomeTab.BOOKSHELF -> when {
                     !uiState.isLoading && uiState.books.isEmpty() -> {
                         EmptyBookshelfView(
                             isImporting = uiState.isImporting,
@@ -539,7 +579,7 @@ private fun ReadestReadYouTopBar(
 }
 
 @Composable
-private fun HomeSettingsTopBar() {
+private fun HomeTitleTopBar(title: String) {
     val tokens = LocalInkDesignTokens.current
     Column(
         modifier = Modifier
@@ -549,7 +589,7 @@ private fun HomeSettingsTopBar() {
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
     ) {
         Text(
-            text = "设置",
+            text = title,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -574,6 +614,7 @@ private fun ReadYouBottomNavigationBar(
                 val selected = selectedTab == tab
                 val icon = when (tab) {
                     HomeTab.BOOKSHELF -> Icons.AutoMirrored.Outlined.LibraryBooks
+                    HomeTab.STATS -> Icons.Outlined.BarChart
                     HomeTab.SETTINGS -> Icons.Outlined.Settings
                 }
                 NavigationBarItem(
@@ -778,6 +819,11 @@ private fun HomeSettingsPage(
     onUpdateMergeBlankLines: (Boolean) -> Unit,
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
+    llmTestState: LlmConnectionTestState,
+    onSaveLlmConfig: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onTestLlmConnection: (baseUrl: String, apiKey: String, model: String) -> Unit,
+    onResetLlmTestState: () -> Unit,
+    onReplayReaderGuide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalInkDesignTokens.current
@@ -991,7 +1037,142 @@ private fun HomeSettingsPage(
             }
         }
 
+        InkBoxedGroup(sectionTitle = "AI 助手配置") {
+            var baseUrlInput by remember(preferences.llmBaseUrl) {
+                mutableStateOf(preferences.llmBaseUrl)
+            }
+            var apiKeyInput by remember(preferences.llmApiKey) {
+                mutableStateOf(preferences.llmApiKey)
+            }
+            var modelInput by remember(preferences.llmModel) {
+                mutableStateOf(preferences.llmModel)
+            }
+            var showApiKey by remember { mutableStateOf(false) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "OpenAI 兼容接口（支持 DeepSeek / OpenAI / 本地模型）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedTextField(
+                    value = baseUrlInput,
+                    onValueChange = {
+                        baseUrlInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("API Base URL") },
+                    placeholder = { Text("https://api.openai.com/v1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("API Key") },
+                    placeholder = { Text("sk-...") },
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                            Icon(
+                                imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showApiKey) "隐藏密钥" else "显示密钥"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                OutlinedTextField(
+                    value = modelInput,
+                    onValueChange = {
+                        modelInput = it
+                        onResetLlmTestState()
+                    },
+                    label = { Text("模型名称") },
+                    placeholder = { Text("gpt-4o-mini / deepseek-chat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    InkTieredButton(
+                        label = "保存配置",
+                        tier = InkButtonTier.SECONDARY,
+                        onClick = { onSaveLlmConfig(baseUrlInput, apiKeyInput, modelInput) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    InkTieredButton(
+                        label = if (llmTestState is LlmConnectionTestState.Testing) "测试中..." else "保存并测试",
+                        tier = InkButtonTier.PRIMARY,
+                        onClick = {
+                            if (llmTestState !is LlmConnectionTestState.Testing) {
+                                onTestLlmConnection(baseUrlInput, apiKeyInput, modelInput)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                when (llmTestState) {
+                    LlmConnectionTestState.Idle -> Unit
+                    LlmConnectionTestState.Testing -> {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    is LlmConnectionTestState.Success -> {
+                        Text(
+                            text = llmTestState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    is LlmConnectionTestState.Error -> {
+                        Text(
+                            text = llmTestState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
         InkBoxedGroup(sectionTitle = "关于墨辙") {
+            InkActionRow(
+                title = "阅读手势与功能引导",
+                subtitle = "下次打开任意书籍时重新展示操作引导",
+                icon = Icons.Outlined.AutoStories,
+                onClick = onReplayReaderGuide
+            )
+            InkGroupDivider(insetStart = 50.dp)
             InkActionRow(
                 title = "本地书库",
                 subtitle = "已收录 $bookCount 本离线 TXT 书籍",
@@ -1166,7 +1347,7 @@ private fun BookDetailBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "最近阅读：${formatTimestamp(book.lastReadAt)}",
+                        text = "已读时长：${formatReadingDuration(book.readingTimeSeconds)} · 最近阅读：${formatTimestamp(book.lastReadAt)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

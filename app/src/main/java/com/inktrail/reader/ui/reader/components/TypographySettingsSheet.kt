@@ -59,6 +59,7 @@ import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.ui.components.InkBoxedGroup
 import com.inktrail.reader.ui.components.InkFilterPill
 import com.inktrail.reader.ui.components.InkGhostIconButton
@@ -102,7 +103,9 @@ fun TypographySettingsSheet(
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
+    onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
+    onUpdateFocusLineSensitivity: (Float) -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -362,11 +365,45 @@ fun TypographySettingsSheet(
                                 InkGroupDivider(color = palette.divider, insetStart = 50.dp)
                                 ReaderSwitchRow(
                                     title = "焦点行高亮（防走神模式）",
-                                    subtitle = "突出当前阅读行并柔化上下文，支持垂直拖动跟读",
+                                    subtitle = "突出当前阅读行并柔化上下文，画圈顺/逆时针切换行",
                                     checked = preferences.focusLineMode,
                                     palette = palette,
                                     onCheckedChange = onUpdateFocusLineMode
                                 )
+                                if (preferences.focusLineMode) {
+                                    InkGroupDivider(color = palette.divider, insetStart = 16.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "画圈旋钮灵敏度",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.primaryText
+                                            )
+                                            Text(
+                                                text = String.format(Locale.US, "%.1fx", preferences.focusLineSensitivity),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = palette.accent
+                                            )
+                                        }
+                                        InkSlider(
+                                            value = preferences.focusLineSensitivity,
+                                            onValueChange = onUpdateFocusLineSensitivity,
+                                            valueRange = ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY..ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY,
+                                            steps = 19,
+                                            activeTrackColor = palette.accent,
+                                            inactiveTrackColor = palette.inactiveTrack
+                                        )
+                                    }
+                                }
                                 InkGroupDivider(color = palette.divider, insetStart = 16.dp)
                                 ReaderSwitchRow(
                                     title = "实体音量键翻页",
@@ -418,6 +455,50 @@ fun TypographySettingsSheet(
                                         palette = palette,
                                         onCheckedChange = onUpdateNormalizeParagraphIndent
                                     )
+                                }
+                            }
+
+                            InkBoxedGroup(
+                                sectionTitle = "简繁转换",
+                                containerColor = palette.surface,
+                                borderColor = palette.divider,
+                                titleColor = palette.secondaryText
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ChineseConversionMode.entries.forEach { mode ->
+                                        val selected = preferences.chineseConversionMode == mode
+                                        val pillShape = RoundedCornerShape(10.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(pillShape)
+                                                .background(
+                                                    if (selected) palette.accent.copy(alpha = 0.14f)
+                                                    else palette.cardAlt.copy(alpha = 0.5f)
+                                                )
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) palette.accent else palette.divider,
+                                                    shape = pillShape
+                                                )
+                                                .clickable { onUpdateChineseConversionMode(mode) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = mode.displayName,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                color = if (selected) palette.accent else palette.primaryText
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

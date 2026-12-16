@@ -14,6 +14,7 @@ import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.AnnotationRepository
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
@@ -87,6 +88,7 @@ class ReaderViewModelTest {
                 ioDispatcher = testDispatcher
             ),
             manageAnnotationUseCase = ManageAnnotationUseCase(annotationRepo),
+            aiAssistantUseCase = mockk<AiAssistantUseCase>(relaxed = true),
             paginator = Paginator()
         )
     }

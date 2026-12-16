@@ -3,11 +3,14 @@ package com.inktrail.reader.ui.reader
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,9 +21,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,6 +33,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -38,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,6 +60,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BrightnessMedium
@@ -63,8 +71,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -103,6 +109,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -110,9 +117,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -126,6 +139,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -147,15 +161,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.inktrail.reader.LocalVolumeKeyInterceptor
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageTurnMode
+import com.inktrail.reader.domain.model.formatReadingDuration
+import com.inktrail.reader.engine.ai.TermReference
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
+import com.inktrail.reader.engine.importer.InlineStyleMarker
 import com.inktrail.reader.engine.search.SearchHit
 import com.inktrail.reader.ui.components.InkButtonTier
 import com.inktrail.reader.ui.components.InkSlider
 import com.inktrail.reader.ui.components.InkTieredButton
 import com.inktrail.reader.ui.reader.components.AddNoteForSelectionDialog
+import com.inktrail.reader.ui.reader.components.AiAssistantSheet
 import com.inktrail.reader.ui.reader.components.AnnotationsListSheet
+import com.inktrail.reader.ui.reader.components.ReaderOnboardingOverlay
+import com.inktrail.reader.ui.reader.components.TermExplanationSheet
 import com.inktrail.reader.ui.reader.components.BookSearchSheet
 import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
 import com.inktrail.reader.ui.reader.components.EditAnnotationDialog
@@ -245,6 +266,14 @@ fun ReaderRoute(
         onOpenTypographySettings = viewModel::openTypographySettings,
         onOpenSearchSheet = viewModel::openSearchSheet,
         onOpenAnnotationsSheet = viewModel::openAnnotationsSheet,
+        onOpenAiSheet = viewModel::openAiSheet,
+        onGeneratePlotSummary = viewModel::generatePlotSummary,
+        onGenerateCharacterGraph = viewModel::generateCharacterGraph,
+        onExplainSelectedTerm = viewModel::explainSelectedTerm,
+        onRetryExplainTerm = viewModel::retryExplainTerm,
+        onSaveTermExplanation = viewModel::saveTermExplanationToNotes,
+        onJumpToTermReference = viewModel::jumpToTermReference,
+        onReadingForegroundChanged = viewModel::onReadingForegroundChanged,
         onClosePanel = viewModel::closeActivePanel,
         onSelectChapter = { idx ->
             viewModel.jumpToChapter(idx, 0, recordReturnAnchor = true)
@@ -282,7 +311,10 @@ fun ReaderRoute(
         onUpdateFixHardLineBreaks = viewModel::updateFixHardLineBreaks,
         onUpdateAddCjkSpacing = viewModel::updateAddCjkSpacing,
         onUpdateNormalizeParagraphIndent = viewModel::updateNormalizeParagraphIndent,
+        onUpdateChineseConversionMode = viewModel::updateChineseConversionMode,
         onUpdateFocusLineMode = viewModel::updateFocusLineMode,
+        onUpdateFocusLineSensitivity = viewModel::updateFocusLineSensitivity,
+        onMarkReaderGuideSeen = viewModel::markReaderGuideSeen,
         onUpdateEinkMode = viewModel::updateEinkMode,
         onUpdateUseDynamicColor = viewModel::updateUseDynamicColor,
         onDismissOversizedLineWarning = viewModel::dismissOversizedLineWarning,
@@ -311,6 +343,14 @@ fun ReaderScreen(
     onOpenTypographySettings: () -> Unit,
     onOpenSearchSheet: () -> Unit,
     onOpenAnnotationsSheet: () -> Unit,
+    onOpenAiSheet: () -> Unit,
+    onGeneratePlotSummary: () -> Unit,
+    onGenerateCharacterGraph: () -> Unit,
+    onExplainSelectedTerm: () -> Unit,
+    onRetryExplainTerm: () -> Unit,
+    onSaveTermExplanation: () -> Unit,
+    onJumpToTermReference: (TermReference) -> Unit,
+    onReadingForegroundChanged: (Boolean) -> Unit,
     onClosePanel: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     onToggleBookmark: () -> Unit,
@@ -346,7 +386,10 @@ fun ReaderScreen(
     onUpdateFixHardLineBreaks: (Boolean) -> Unit,
     onUpdateAddCjkSpacing: (Boolean) -> Unit,
     onUpdateNormalizeParagraphIndent: (Boolean) -> Unit,
+    onUpdateChineseConversionMode: (ChineseConversionMode) -> Unit,
     onUpdateFocusLineMode: (Boolean) -> Unit,
+    onUpdateFocusLineSensitivity: (Float) -> Unit,
+    onMarkReaderGuideSeen: () -> Unit,
     onUpdateEinkMode: (Boolean) -> Unit,
     onUpdateUseDynamicColor: (Boolean) -> Unit,
     onDismissOversizedLineWarning: () -> Unit,
@@ -361,6 +404,25 @@ fun ReaderScreen(
     val resolvedBackground = if (palette.isEink) palette.background else animatedBackground
     val view = LocalView.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            onReadingForegroundChanged(true)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> onReadingForegroundChanged(true)
+                Lifecycle.Event.ON_PAUSE -> onReadingForegroundChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onReadingForegroundChanged(false)
+        }
+    }
 
     val showSystemBars = uiState.isMenuVisible || uiState.activePanel != ReaderPanel.NONE
     val isDarkTheme = palette.theme.isDark && !palette.isEink
@@ -521,13 +583,13 @@ fun ReaderScreen(
                 .displayCutoutPadding()
                 .navigationBarsPadding()
         ) {
-            val marginPx = with(density) { prefs.horizontalMarginDp.dp.toPx() }
-            val verticalPadPx = with(density) { 4.dp.toPx() }
-            val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.toPx() }
-            val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.toPx() }
-            val widthPx = (with(density) { maxWidth.toPx() } - marginPx * 2f).roundToInt().coerceAtLeast(1)
-            val heightPx = (with(density) { maxHeight.toPx() } - headerHeightPx - footerHeightPx - verticalPadPx * 2f)
-                .roundToInt()
+            val marginPx = with(density) { prefs.horizontalMarginDp.dp.roundToPx() }
+            val verticalPadPx = with(density) { 4.dp.roundToPx() }
+            val paginationSafetyPx = with(density) { 16.dp.roundToPx() }
+            val headerHeightPx = with(density) { READER_HEADER_STRIP_HEIGHT_DP.roundToPx() }
+            val footerHeightPx = with(density) { READER_FOOTER_STRIP_HEIGHT_DP.roundToPx() }
+            val widthPx = (constraints.maxWidth - marginPx * 2).coerceAtLeast(1)
+            val heightPx = (constraints.maxHeight - headerHeightPx - footerHeightPx - verticalPadPx * 2 - paginationSafetyPx)
                 .coerceAtLeast(1)
 
             val spec = remember(
@@ -538,7 +600,8 @@ fun ReaderScreen(
                 prefs.horizontalMarginDp,
                 prefs.paragraphSpacingDp,
                 prefs.fontFamily,
-                prefs.justifiedAlignment
+                prefs.justifiedAlignment,
+                prefs.chineseConversionMode
             ) {
                 PaginationSpec(
                     contentWidthPx = widthPx,
@@ -548,7 +611,8 @@ fun ReaderScreen(
                     horizontalMarginDp = prefs.horizontalMarginDp,
                     paragraphSpacingDp = prefs.paragraphSpacingDp,
                     fontFamily = prefs.fontFamily,
-                    justifiedAlignment = prefs.justifiedAlignment
+                    justifiedAlignment = prefs.justifiedAlignment,
+                    chineseConversionMode = prefs.chineseConversionMode
                 )
             }
 
@@ -559,7 +623,8 @@ fun ReaderScreen(
                     contentWidthPx = spec.contentWidthPx,
                     contentHeightPx = spec.contentHeightPx,
                     paragraphSpacingPx = paragraphSpacingPx,
-                    blankLineHeightPx = blankLineHeightPx
+                    blankLineHeightPx = blankLineHeightPx,
+                    defaultImageAspectRatio = ComposeTextMeasureCallback.DEFAULT_IMAGE_ASPECT_RATIO
                 )
             }
 
@@ -598,7 +663,8 @@ fun ReaderScreen(
                     paragraphSpacingDp = prefs.paragraphSpacingDp.dp,
                     blankLineHeightDp = blankLineHeightDp,
                     focusLineMode = prefs.focusLineMode,
-                    pageTurnMode = prefs.pageTurnMode,
+                    focusLineSensitivity = prefs.focusLineSensitivity,
+                    pageTurnMode = if (palette.isEink) PageTurnMode.NONE else prefs.pageTurnMode,
                     volumeKeyPageTurn = prefs.volumeKeyPageTurn,
                     onUserScrollStateChanged = onUserScrollStateChanged,
                     onPageSettled = onPageSettled,
@@ -607,6 +673,7 @@ fun ReaderScreen(
                     onExpandSelectionToSentence = onExpandSelectionToSentence,
                     onQuickHighlight = { colorHex -> onSaveSelectionHighlight(colorHex, null) },
                     onOpenNoteDialog = { showNoteDialogForSelection = true },
+                    onExplainSelection = onExplainSelectedTerm,
                     onCopySelection = { text ->
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("InkTrail", text))
@@ -622,6 +689,8 @@ fun ReaderScreen(
 
         AnimatedVisibility(
             visible = uiState.oversizedLineWarningVisible,
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .displayCutoutPadding()
@@ -727,8 +796,8 @@ fun ReaderScreen(
         // Brightness feedback HUD
         AnimatedVisibility(
             visible = showBrightnessHud,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (palette.isEink) EnterTransition.None else fadeIn(),
+            exit = if (palette.isEink) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 84.dp)
@@ -781,7 +850,13 @@ fun ReaderScreen(
             chapterTitle = uiState.currentChapterTitle,
             chapters = uiState.chapters,
             currentChapterIndex = uiState.currentChapterIndex,
-            chapterProgressLabel = "第 ${uiState.currentChapterIndex + 1}/${uiState.chapters.size.coerceAtLeast(1)} 章 · 本章 ${uiState.currentPageInChapter + 1}/${uiState.currentChapterTotalPages} 页",
+            chapterProgressLabel = buildString {
+                append("第 ${uiState.currentChapterIndex + 1}/${uiState.chapters.size.coerceAtLeast(1)} 章 · 本章 ${uiState.currentPageInChapter + 1}/${uiState.currentChapterTotalPages} 页")
+                val totalBookSeconds = (uiState.book?.readingTimeSeconds ?: 0L) + uiState.sessionReadingSeconds
+                if (totalBookSeconds > 0L) {
+                    append(" · 已读 ${formatReadingDuration(totalBookSeconds)}")
+                }
+            },
             hasPrevChapter = uiState.currentChapterIndex > 0,
             hasNextChapter = uiState.currentChapterIndex + 1 < uiState.chapters.size,
             isBookmarked = uiState.isCurrentChapterBookmarked,
@@ -798,6 +873,7 @@ fun ReaderScreen(
             onOpenSearchSheet = onOpenSearchSheet,
             onToggleBookmark = onToggleBookmark,
             onOpenAnnotationsSheet = onOpenAnnotationsSheet,
+            onOpenAiSheet = onOpenAiSheet,
             onOpenChapterDrawer = onOpenChapterDrawer,
             onOpenTypographySettings = onOpenTypographySettings,
             onCycleQuickTheme = onCycleQuickTheme,
@@ -836,7 +912,9 @@ fun ReaderScreen(
             onUpdateFixHardLineBreaks = onUpdateFixHardLineBreaks,
             onUpdateAddCjkSpacing = onUpdateAddCjkSpacing,
             onUpdateNormalizeParagraphIndent = onUpdateNormalizeParagraphIndent,
+            onUpdateChineseConversionMode = onUpdateChineseConversionMode,
             onUpdateFocusLineMode = onUpdateFocusLineMode,
+            onUpdateFocusLineSensitivity = onUpdateFocusLineSensitivity,
             onUpdateEinkMode = onUpdateEinkMode,
             onUpdateUseDynamicColor = onUpdateUseDynamicColor,
             onDismiss = onClosePanel
@@ -870,6 +948,51 @@ fun ReaderScreen(
             onDeleteAnnotation = onDeleteAnnotation,
             onDismiss = onClosePanel
         )
+
+        if (uiState.activePanel == ReaderPanel.AI_SHEET) {
+            AiAssistantSheet(
+                palette = palette,
+                currentChapterIndex = uiState.currentChapterIndex,
+                currentChapterTitle = uiState.currentChapterTitle,
+                isLlmConfigured = prefs.isLlmConfigured,
+                isGeneratingPlotSummary = uiState.isGeneratingPlotSummary,
+                plotSummaryResult = uiState.plotSummaryResult,
+                plotSummaryError = uiState.plotSummaryError,
+                isGeneratingCharacterGraph = uiState.isGeneratingCharacterGraph,
+                characterGraphResult = uiState.characterGraphResult,
+                characterGraphError = uiState.characterGraphError,
+                onGeneratePlotSummary = onGeneratePlotSummary,
+                onGenerateCharacterGraph = onGenerateCharacterGraph,
+                onDismiss = onClosePanel
+            )
+        }
+
+        if (uiState.activePanel == ReaderPanel.TERM_EXPLANATION_SHEET) {
+            TermExplanationSheet(
+                palette = palette,
+                termQuery = uiState.termQuery,
+                isLlmConfigured = prefs.isLlmConfigured,
+                isLoading = uiState.isExplainingTerm,
+                result = uiState.termExplanationResult,
+                error = uiState.termExplanationError,
+                isSaved = uiState.isTermExplanationSaved,
+                onSaveToNotes = onSaveTermExplanation,
+                onRetry = onRetryExplainTerm,
+                onJumpToReference = onJumpToTermReference,
+                onDismiss = onClosePanel
+            )
+        }
+
+        if (!prefs.hasSeenReaderGuide &&
+            !uiState.isLoading &&
+            !uiState.isFileMissing &&
+            uiState.pages.isNotEmpty()
+        ) {
+            ReaderOnboardingOverlay(
+                palette = palette,
+                onDismiss = onMarkReaderGuideSeen
+            )
+        }
 
         if (showNoteDialogForSelection) {
             uiState.pendingSelection?.let { selection ->
@@ -973,6 +1096,7 @@ private fun ReaderPageTurner(
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
+    focusLineSensitivity: Float,
     pageTurnMode: PageTurnMode,
     volumeKeyPageTurn: Boolean,
     onUserScrollStateChanged: (Boolean) -> Unit,
@@ -982,6 +1106,7 @@ private fun ReaderPageTurner(
     onExpandSelectionToSentence: () -> Unit,
     onQuickHighlight: (Long) -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopySelection: (String) -> Unit,
     onEraseSelectionHighlight: () -> Unit,
     onDismissPendingSelection: () -> Unit,
@@ -996,15 +1121,127 @@ private fun ReaderPageTurner(
     val latestOnPageSettled by rememberUpdatedState(onPageSettled)
     val latestOnScrollState by rememberUpdatedState(onUserScrollStateChanged)
     val bookTitle = uiState.book?.title.orEmpty()
+    val imagesDir = remember(uiState.book?.id, uiState.book?.hasInlineImages) {
+        val book = uiState.book
+        if (book?.hasInlineImages == true) {
+            java.io.File(book.filePath).parentFile?.let { java.io.File(it, "${book.id}.images") }
+        } else null
+    }
     val totalChapters = uiState.chapters.size.coerceAtLeast(1)
     val volumeInterceptor = LocalVolumeKeyInterceptor.current
     val canInterceptVolume = volumeKeyPageTurn &&
         uiState.activePanel == ReaderPanel.NONE &&
         uiState.pendingSelection == null &&
         uiState.editingAnnotation == null
-    val canSwipePages = uiState.activePanel == ReaderPanel.NONE &&
+    val canSwipePages = !focusLineMode &&
+        uiState.activePanel == ReaderPanel.NONE &&
         uiState.pendingSelection == null &&
         uiState.editingAnnotation == null
+    val canUseFocusDial = focusLineMode &&
+        !uiState.isMenuVisible &&
+        uiState.activePanel == ReaderPanel.NONE &&
+        uiState.pendingSelection == null &&
+        uiState.editingAnnotation == null
+
+    var focusedLineIndex by remember { mutableIntStateOf(0) }
+    var pendingFocusLastLine by remember { mutableStateOf(false) }
+    var activePageLineCount by remember { mutableIntStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    val dialTracker = remember { FocusDialTracker(focusLineSensitivity) }
+    dialTracker.setSensitivity(focusLineSensitivity)
+    val latestActiveLineCount by rememberUpdatedState(activePageLineCount)
+    val latestFocusedLine by rememberUpdatedState(focusedLineIndex)
+
+    fun applyCircularSteps(
+        steps: Int,
+        currentPage: Int,
+        totalPages: Int,
+        goToPage: (Int) -> Unit
+    ) {
+        val lineCount = latestActiveLineCount
+        if (lineCount <= 0) {
+            // Pure image or blank page: turn page directly on any circular step.
+            if (steps > 0 && currentPage + 1 < totalPages) {
+                pendingFocusLastLine = false
+                focusedLineIndex = 0
+                goToPage(currentPage + 1)
+            } else if (steps < 0 && currentPage > 0) {
+                pendingFocusLastLine = true
+                goToPage(currentPage - 1)
+            }
+            return
+        }
+
+        val current = latestFocusedLine.coerceIn(0, lineCount - 1)
+        val target = current + steps
+        when {
+            target < 0 -> {
+                if (currentPage > 0) {
+                    pendingFocusLastLine = true
+                    goToPage(currentPage - 1)
+                } else {
+                    focusedLineIndex = 0
+                }
+            }
+            target >= lineCount -> {
+                if (currentPage + 1 < totalPages) {
+                    pendingFocusLastLine = false
+                    focusedLineIndex = 0
+                    goToPage(currentPage + 1)
+                } else {
+                    focusedLineIndex = lineCount - 1
+                }
+            }
+            else -> {
+                focusedLineIndex = target
+            }
+        }
+    }
+
+    val minDragSegmentPx = with(LocalDensity.current) { 10.dp.toPx() }
+
+    @Composable
+    fun Modifier.focusCircularGesture(
+        getCurrentPage: () -> Int,
+        goToPage: (Int) -> Unit
+    ): Modifier {
+        val latestGetCurrentPage by rememberUpdatedState(getCurrentPage)
+        val latestGoToPage by rememberUpdatedState(goToPage)
+        return this.pointerInput(canUseFocusDial, focusLineSensitivity, minDragSegmentPx) {
+            if (!canUseFocusDial) return@pointerInput
+            var accDx = 0f
+            var accDy = 0f
+            detectDragGestures(
+                onDragStart = {
+                    dialTracker.reset()
+                    accDx = 0f
+                    accDy = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    accDx += dragAmount.x
+                    accDy += dragAmount.y
+                    if (accDx * accDx + accDy * accDy < minDragSegmentPx * minDragSegmentPx) {
+                        return@detectDragGestures
+                    }
+                    val steps = dialTracker.onDragDelta(accDx, accDy, minSegmentPx = minDragSegmentPx)
+                    accDx = 0f
+                    accDy = 0f
+                    if (steps != 0) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        applyCircularSteps(
+                            steps = steps,
+                            currentPage = latestGetCurrentPage(),
+                            totalPages = latestPages.size,
+                            goToPage = latestGoToPage
+                        )
+                    }
+                },
+                onDragEnd = { dialTracker.reset() },
+                onDragCancel = { dialTracker.reset() }
+            )
+        }
+    }
 
     if (pageTurnMode == PageTurnMode.SLIDE) {
         val pagerState = rememberPagerState(
@@ -1052,14 +1289,26 @@ private fun ReaderPageTurner(
                         KeyEvent.KEYCODE_VOLUME_UP -> {
                             val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
                             if (prev != pagerState.currentPage) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(prev) }
+                                coroutineScope.launch {
+                                    if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                        pagerState.scrollToPage(prev)
+                                    } else {
+                                        pagerState.animateScrollToPage(prev)
+                                    }
+                                }
                             }
                             true
                         }
                         KeyEvent.KEYCODE_VOLUME_DOWN -> {
                             val next = (pagerState.currentPage + 1).coerceAtMost((latestPages.size - 1).coerceAtLeast(0))
                             if (next != pagerState.currentPage) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(next) }
+                                coroutineScope.launch {
+                                    if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                        pagerState.scrollToPage(next)
+                                    } else {
+                                        pagerState.animateScrollToPage(next)
+                                    }
+                                }
                             }
                             true
                         }
@@ -1076,50 +1325,88 @@ private fun ReaderPageTurner(
             }
         }
 
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            userScrollEnabled = canSwipePages,
-            key = { idx -> pages.getOrNull(idx)?.stableKey ?: idx },
-            modifier = Modifier.fillMaxSize()
-        ) { idx ->
-            val item = pages.getOrNull(idx) ?: return@HorizontalPager
-            val isActive = idx == pagerState.currentPage
-            ReaderPageCanvas(
-                pageItem = item,
-                bookTitle = bookTitle,
-                totalChapters = totalChapters,
-                pageIndexInPager = idx,
-                totalPagerCount = pages.size,
-                palette = palette,
-                bodyTextStyle = bodyTextStyle,
-                showPaperTexture = showPaperTexture,
-                showBottomProgressLine = showBottomProgressLine,
-                horizontalMarginDp = horizontalMarginDp,
-                paragraphSpacingDp = paragraphSpacingDp,
-                blankLineHeightDp = blankLineHeightDp,
-                focusLineMode = focusLineMode,
-                chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
-                pendingSelection = if (isActive) {
-                    uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
-                } else null,
-                showFocusStepper = isActive && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
-                onToggleMenu = onToggleMenu,
-                onAnimateToPage = { target ->
-                    val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
-                    if (clamped != pagerState.currentPage) {
-                        coroutineScope.launch { pagerState.animateScrollToPage(clamped) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusCircularGesture(
+                    getCurrentPage = { pagerState.currentPage },
+                    goToPage = { target ->
+                        val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+                        if (clamped != pagerState.currentPage) {
+                            coroutineScope.launch {
+                                pagerState.scrollToPage(clamped)
+                            }
+                        }
                     }
-                },
-                onTextRangeSelected = onTextRangeSelected,
-                onExpandSelectionToSentence = onExpandSelectionToSentence,
-                onQuickHighlight = onQuickHighlight,
-                onOpenNoteDialog = onOpenNoteDialog,
-                onCopySelection = onCopySelection,
-                onEraseSelectionHighlight = onEraseSelectionHighlight,
-                onDismissPendingSelection = onDismissPendingSelection,
-                onTapHighlight = onTapHighlight
-            )
+                )
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = canSwipePages,
+                key = { idx -> pages.getOrNull(idx)?.stableKey ?: idx },
+                modifier = Modifier.fillMaxSize()
+            ) { idx ->
+                val item = pages.getOrNull(idx) ?: return@HorizontalPager
+                val isActive = idx == pagerState.currentPage
+                ReaderPageCanvas(
+                    pageItem = item,
+                    bookTitle = bookTitle,
+                    imagesDir = imagesDir,
+                    totalChapters = totalChapters,
+                    pageIndexInPager = idx,
+                    totalPagerCount = pages.size,
+                    palette = palette,
+                    bodyTextStyle = bodyTextStyle,
+                    showPaperTexture = showPaperTexture,
+                    showBottomProgressLine = showBottomProgressLine,
+                    horizontalMarginDp = horizontalMarginDp,
+                    paragraphSpacingDp = paragraphSpacingDp,
+                    blankLineHeightDp = blankLineHeightDp,
+                    focusLineMode = focusLineMode,
+                    isActivePage = isActive,
+                    focusedLineIndex = if (isActive) focusedLineIndex else 0,
+                    onActiveLineCountChanged = { count ->
+                        activePageLineCount = count
+                        if (pendingFocusLastLine) {
+                            focusedLineIndex = (count - 1).coerceAtLeast(0)
+                            pendingFocusLastLine = false
+                        }
+                    },
+                    chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
+                    pendingSelection = if (isActive) {
+                        uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
+                    } else null,
+                    onToggleMenu = onToggleMenu,
+                    onAnimateToPage = { target ->
+                        val clamped = target.coerceIn(0, (latestPages.size - 1).coerceAtLeast(0))
+                        if (clamped != pagerState.currentPage) {
+                            if (clamped > pagerState.currentPage) {
+                                pendingFocusLastLine = false
+                                focusedLineIndex = 0
+                            } else {
+                                pendingFocusLastLine = true
+                            }
+                            coroutineScope.launch {
+                                if (palette.isEink || pageTurnMode == PageTurnMode.NONE) {
+                                    pagerState.scrollToPage(clamped)
+                                } else {
+                                    pagerState.animateScrollToPage(clamped)
+                                }
+                            }
+                        }
+                    },
+                    onTextRangeSelected = onTextRangeSelected,
+                    onExpandSelectionToSentence = onExpandSelectionToSentence,
+                    onQuickHighlight = onQuickHighlight,
+                    onOpenNoteDialog = onOpenNoteDialog,
+                    onExplainSelection = onExplainSelection,
+                    onCopySelection = onCopySelection,
+                    onEraseSelectionHighlight = onEraseSelectionHighlight,
+                    onDismissPendingSelection = onDismissPendingSelection,
+                    onTapHighlight = onTapHighlight
+                )
+            }
         }
         return
     }
@@ -1212,6 +1499,7 @@ private fun ReaderPageTurner(
             ReaderPageCanvas(
                 pageItem = item,
                 bookTitle = bookTitle,
+                imagesDir = imagesDir,
                 totalChapters = totalChapters,
                 pageIndexInPager = idx,
                 totalPagerCount = pages.size,
@@ -1223,17 +1511,34 @@ private fun ReaderPageTurner(
                 paragraphSpacingDp = paragraphSpacingDp,
                 blankLineHeightDp = blankLineHeightDp,
                 focusLineMode = focusLineMode,
+                isActivePage = active,
+                focusedLineIndex = if (active) focusedLineIndex else 0,
+                onActiveLineCountChanged = { count ->
+                    activePageLineCount = count
+                    if (pendingFocusLastLine) {
+                        focusedLineIndex = (count - 1).coerceAtLeast(0)
+                        pendingFocusLastLine = false
+                    }
+                },
                 chapterHighlights = uiState.highlightsByChapter[item.chapterIndex].orEmpty(),
                 pendingSelection = if (active) {
                     uiState.pendingSelection?.takeIf { it.chapterIndex == item.chapterIndex }
                 } else null,
-                showFocusStepper = active && focusLineMode && !uiState.isMenuVisible && uiState.activePanel == ReaderPanel.NONE,
                 onToggleMenu = onToggleMenu,
-                onAnimateToPage = { target -> turnToPage(target) },
+                onAnimateToPage = { target ->
+                    if (target > safeIndex) {
+                        pendingFocusLastLine = false
+                        focusedLineIndex = 0
+                    } else if (target < safeIndex) {
+                        pendingFocusLastLine = true
+                    }
+                    turnToPage(target)
+                },
                 onTextRangeSelected = onTextRangeSelected,
                 onExpandSelectionToSentence = onExpandSelectionToSentence,
                 onQuickHighlight = onQuickHighlight,
                 onOpenNoteDialog = onOpenNoteDialog,
+                onExplainSelection = onExplainSelection,
                 onCopySelection = onCopySelection,
                 onEraseSelectionHighlight = onEraseSelectionHighlight,
                 onDismissPendingSelection = onDismissPendingSelection,
@@ -1258,6 +1563,10 @@ private fun ReaderPageTurner(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { containerWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .focusCircularGesture(
+                getCurrentPage = { safeIndex },
+                goToPage = { target -> turnToPage(target) }
+            )
             .pointerInput(pageTurnMode, canSwipePages) {
                 if (!canSwipePages) return@pointerInput
                 val velocityTracker = VelocityTracker()
@@ -1371,6 +1680,7 @@ private fun ReaderPageTurner(
 private fun ReaderPageCanvas(
     pageItem: ReaderPageItem,
     bookTitle: String,
+    imagesDir: java.io.File?,
     totalChapters: Int,
     pageIndexInPager: Int,
     totalPagerCount: Int,
@@ -1382,15 +1692,18 @@ private fun ReaderPageCanvas(
     paragraphSpacingDp: Dp,
     blankLineHeightDp: Dp,
     focusLineMode: Boolean,
+    isActivePage: Boolean,
+    focusedLineIndex: Int,
+    onActiveLineCountChanged: (Int) -> Unit,
     chapterHighlights: List<DisplayHighlight>,
     pendingSelection: TextSelectionState?,
-    showFocusStepper: Boolean,
     onToggleMenu: () -> Unit,
     onAnimateToPage: (Int) -> Unit,
     onTextRangeSelected: (chapterIndex: Int, startOffset: Int, endOffset: Int) -> Unit,
     onExpandSelectionToSentence: () -> Unit,
     onQuickHighlight: (Long) -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopySelection: (String) -> Unit,
     onEraseSelectionHighlight: () -> Unit,
     onDismissPendingSelection: () -> Unit,
@@ -1399,14 +1712,36 @@ private fun ReaderPageCanvas(
     val paragraphs = remember(pageItem.stableKey) {
         ComposeTextMeasureCallback.splitPageParagraphs(pageItem.slice.text)
     }
+
+    // Image block height must come from the exact same formula the paginator used, evaluated
+    // against the real laid-out column width. Using a runtime-measured body height here (0 on the
+    // first pass) made painted content overflow the page.
+    val canvasDensity = LocalDensity.current
+    var columnWidthPx by remember { mutableIntStateOf(0) }
+    var columnHeightPx by remember { mutableIntStateOf(0) }
+    fun imageBlockHeight(imageAspectRatio: Float?): Dp = with(canvasDensity) {
+        ComposeTextMeasureCallback.imageBlockHeightPx(
+            ratio = imageAspectRatio,
+            contentWidth = columnWidthPx,
+            maxHeight = columnHeightPx.toFloat(),
+            fallbackRatio = ComposeTextMeasureCallback.DEFAULT_IMAGE_ASPECT_RATIO
+        ).toDp()
+    }
     val paragraphLayouts = remember(pageItem.stableKey) { mutableStateMapOf<Int, TextLayoutResult>() }
     val paragraphTopOffsets = remember(pageItem.stableKey) { mutableStateMapOf<Int, Float>() }
-    var focusedLineIndex by remember(pageItem.stableKey) { mutableIntStateOf(0) }
     var liveDragSelection by remember(pageItem.stableKey) { mutableStateOf<Pair<Int, Int>?>(null) }
     var dragOriginChapterOffset by remember(pageItem.stableKey) { mutableIntStateOf(-1) }
     var bodyHeightPx by remember { mutableIntStateOf(0) }
     var rootWindowPos by remember { mutableStateOf(Offset.Zero) }
     var textWindowPos by remember { mutableStateOf(Offset.Zero) }
+
+    // Lift the focus stepper up so it floats over the footer band only. The footer strip is
+    // READER_FOOTER_STRIP_HEIGHT_DP tall and carries no body text, so nudging the pill up by that
+    // amount (minus a small margin) keeps it visually attached to the page without ever covering
+    // the last rendered line of the page.
+    val stepperOverlapPx = with(LocalDensity.current) {
+        (READER_FOOTER_STRIP_HEIGHT_DP / 2).toPx().roundToInt()
+    }
 
     val latestPageIndex by rememberUpdatedState(pageIndexInPager)
     val latestTotalPagerCount by rememberUpdatedState(totalPagerCount)
@@ -1460,8 +1795,8 @@ private fun ReaderPageCanvas(
             x = pos.x.coerceIn(0f, layout.size.width.toFloat().coerceAtLeast(1f)),
             y = localY
         )
-        val localOffset = layout.getOffsetForPosition(localPos).coerceIn(0, para.text.length)
-        return pageItem.slice.startCharOffset + para.startOffsetInSlice + localOffset
+        val localOffset = layout.getOffsetForPosition(localPos).coerceIn(0, para.visibleText.length)
+        return pageItem.slice.startCharOffset + para.startOffsetInSlice + para.visibleToRawOffset(localOffset)
     }
 
     // Build focus-mode line metrics only when focusLineMode is enabled; derivedStateOf tracks
@@ -1505,6 +1840,12 @@ private fun ReaderPageCanvas(
         0
     }
     val activeFocusRef = if (focusLineMode) pageLines.getOrNull(safeFocusedLineIdx) else null
+    val latestOnActiveLineCountChanged by rememberUpdatedState(onActiveLineCountChanged)
+    LaunchedEffect(isActivePage, pageLines.size, pageItem.stableKey) {
+        if (isActivePage) {
+            latestOnActiveLineCountChanged(pageLines.size)
+        }
+    }
 
     val selectionHighlightSpan = liveDragSelection
         ?: pendingSelection?.let { it.startOffset to it.endOffset }
@@ -1635,18 +1976,6 @@ private fun ReaderPageCanvas(
                     }
                 )
             }
-            .pointerInput(focusLineMode, pageLines) {
-                if (!focusLineMode) return@pointerInput
-                detectVerticalDragGestures { change, _ ->
-                    if (pageLines.isEmpty()) return@detectVerticalDragGestures
-                    val y = change.position.y - (textWindowPos.y - rootWindowPos.y)
-                    val matched = pageLines.indexOfFirst { y <= it.lineBottomInParent }
-                    val newIdx = if (matched >= 0) matched else pageLines.lastIndex
-                    if (newIdx != focusedLineIndex) {
-                        focusedLineIndex = newIdx
-                    }
-                }
-            }
     ) {
         if (showPaperTexture) {
             PaperGrainOverlay(isDark = palette.theme.isDark)
@@ -1675,10 +2004,41 @@ private fun ReaderPageCanvas(
                         textWindowPos = coords.positionInWindow()
                     }
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    paragraphs.forEachIndexed { idx, para ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { size ->
+                            columnWidthPx = size.width
+                            columnHeightPx = size.height
+                        }
+                ) {
+                    val isStandaloneImagePage = paragraphs.size == 1 && paragraphs[0].isImage
+                    Column(
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                        verticalArrangement = if (isStandaloneImagePage) Arrangement.Center else Arrangement.Top
+                    ) {
+                        paragraphs.forEachIndexed { idx, para ->
                         if (para.isBlankLine) {
                             Spacer(modifier = Modifier.height(blankLineHeightDp))
+                        } else if (para.isImage) {
+                            // Height must match ComposeTextMeasureCallback.planImageBlock exactly,
+                            // otherwise pagination and painting disagree and the tail of the page
+                            // is pushed off-screen. Both sides derive it from the column width,
+                            // never from a runtime-measured body height (which is 0 on first pass).
+                            InlineImageBlock(
+                                fileName = para.imageFileName,
+                                imagesDir = imagesDir,
+                                palette = palette,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(imageBlockHeight(para.imageAspectRatio))
+                                    .onGloballyPositioned { coords ->
+                                        paragraphTopOffsets[idx] = coords.positionInParent().y
+                                    }
+                            )
+                            if (idx < paragraphs.lastIndex) {
+                                Spacer(modifier = Modifier.height(paragraphSpacingDp))
+                            }
                         } else {
                             val focusRef = if (focusLineMode && activeFocusRef?.paragraphIndex == idx) {
                                 activeFocusRef
@@ -1721,12 +2081,21 @@ private fun ReaderPageCanvas(
                                             val padX = 6.dp.toPx()
                                             val top = focusRef.lineTopLocal
                                             val height = (focusRef.lineBottomLocal - top).coerceAtLeast(1f)
-                                            drawRoundRect(
-                                                color = palette.focusLineBackground,
-                                                topLeft = Offset(-padX, top),
-                                                size = Size(size.width + padX * 2f, height),
-                                                cornerRadius = CornerRadius(6.dp.toPx())
-                                            )
+                                            // Clip to the paragraph's own bounds so the highlight can never
+                                            // bleed past the last line of the page or into neighbouring strips.
+                                            clipRect(
+                                                left = -padX,
+                                                top = 0f,
+                                                right = size.width + padX,
+                                                bottom = size.height
+                                            ) {
+                                                drawRoundRect(
+                                                    color = palette.focusLineBackground,
+                                                    topLeft = Offset(-padX, top),
+                                                    size = Size(size.width + padX * 2f, height),
+                                                    cornerRadius = CornerRadius(6.dp.toPx())
+                                                )
+                                            }
                                         }
                                     }
                             )
@@ -1734,6 +2103,7 @@ private fun ReaderPageCanvas(
                                 Spacer(modifier = Modifier.height(paragraphSpacingDp))
                             }
                         }
+                    }
                     }
                 }
 
@@ -1757,6 +2127,7 @@ private fun ReaderPageCanvas(
                         onQuickHighlight = onQuickHighlight,
                         onExpandToSentence = onExpandSelectionToSentence,
                         onOpenNoteDialog = onOpenNoteDialog,
+                        onExplainSelection = onExplainSelection,
                         onCopy = { onCopySelection(sel.selectedText) },
                         onErase = onEraseSelectionHighlight,
                         onDismiss = onDismissPendingSelection,
@@ -1766,76 +2137,54 @@ private fun ReaderPageCanvas(
                     )
                 }
 
-                if (showFocusStepper && pageLines.isNotEmpty() && pendingSelection == null) {
-                    Surface(
-                        color = palette.surface,
-                        shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 0.dp,
-                        shadowElevation = if (palette.isEink) 0.dp else 4.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                            .border(1.dp, palette.divider, RoundedCornerShape(20.dp))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (safeFocusedLineIdx > 0) {
-                                        focusedLineIndex = safeFocusedLineIdx - 1
-                                    } else if (pageIndexInPager > 0) {
-                                        onAnimateToPage(pageIndexInPager - 1)
-                                    }
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                                    contentDescription = "上一行",
-                                    tint = palette.primaryText,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = "焦点行 ${safeFocusedLineIdx + 1}/${pageLines.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.secondaryText,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (safeFocusedLineIdx + 1 < pageLines.size) {
-                                        focusedLineIndex = safeFocusedLineIdx + 1
-                                    } else if (pageIndexInPager + 1 < totalPagerCount) {
-                                        onAnimateToPage(pageIndexInPager + 1)
-                                    }
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = "下一行",
-                                    tint = palette.primaryText,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
             }
 
-            ReaderFooterStrip(
-                pageInChapter = pageItem.pageInChapter + 1,
-                totalPagesInChapter = pageItem.totalPagesInChapter,
-                chapterIndex = pageItem.chapterIndex + 1,
-                totalChapters = totalChapters,
-                overallProgressPercent = pageOverallPercent,
-                overallProgressFraction = pageOverallFraction,
-                showBottomProgressLine = showBottomProgressLine,
-                palette = palette,
-                horizontalMarginDp = horizontalMarginDp
+            // Footer band sits outside the paginated body Box so it can never cover the last line.
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ReaderFooterStrip(
+                    pageInChapter = pageItem.pageInChapter + 1,
+                    totalPagesInChapter = pageItem.totalPagesInChapter,
+                    chapterIndex = pageItem.chapterIndex + 1,
+                    totalChapters = totalChapters,
+                    overallProgressPercent = pageOverallPercent,
+                    overallProgressFraction = pageOverallFraction,
+                    showBottomProgressLine = showBottomProgressLine,
+                    palette = palette,
+                    horizontalMarginDp = horizontalMarginDp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineImageBlock(
+    fileName: String?,
+    imagesDir: java.io.File?,
+    palette: ReaderPalette,
+    modifier: Modifier = Modifier
+) {
+    val bitmap = remember(fileName, imagesDir) {
+        if (fileName == null || imagesDir == null) null
+        else runCatching { BitmapFactory.decodeFile(java.io.File(imagesDir, fileName).absolutePath) }.getOrNull()
+    }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = "[插图]",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.secondaryText
             )
         }
     }
@@ -1848,6 +2197,7 @@ private fun FloatingSelectionToolbar(
     onQuickHighlight: (Long) -> Unit,
     onExpandToSentence: () -> Unit,
     onOpenNoteDialog: () -> Unit,
+    onExplainSelection: () -> Unit,
     onCopy: () -> Unit,
     onErase: () -> Unit,
     onDismiss: () -> Unit,
@@ -1917,6 +2267,12 @@ private fun FloatingSelectionToolbar(
                     label = "笔记",
                     color = palette.primaryText,
                     onClick = onOpenNoteDialog
+                )
+                SelectionActionIconText(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "AI 释义",
+                    color = palette.accent,
+                    onClick = onExplainSelection
                 )
                 SelectionActionIconText(
                     icon = Icons.Outlined.ContentCopy,
@@ -1993,11 +2349,33 @@ private fun buildParagraphAnnotatedString(
     activeRef: PageLineLocation?,
     palette: ReaderPalette
 ): AnnotatedString {
+    // Emphasis sentinels shrink the string; every range below is expressed in raw coordinates and
+    // must be remapped onto the visible (marker-free) text.
+    val parsed = InlineStyleMarker.parse(raw)
+    val visible = parsed.visible
+    val rawToVisible = buildRawToVisibleMap(raw)
+    fun map(offset: Int): Int {
+        val clamped = offset.coerceIn(0, raw.length)
+        return rawToVisible[clamped].coerceIn(0, visible.length)
+    }
+
     val paraChapterEnd = paraChapterStart + raw.length
     val highlightAlpha = if (palette.theme.isDark) 0.36f else 0.52f
 
     return buildAnnotatedString {
-        append(raw)
+        append(visible)
+
+        for (span in parsed.spans) {
+            if (span.end <= span.start) continue
+            addStyle(
+                SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null
+                ),
+                span.start,
+                span.end
+            )
+        }
 
         for (h in chapterHighlights) {
             if (h.displayEndOffset <= paraChapterStart || h.displayStartOffset >= paraChapterEnd) continue
@@ -2018,8 +2396,8 @@ private fun buildParagraphAnnotatedString(
         if (selectionSpan != null) {
             val (selStart, selEnd) = selectionSpan
             if (selEnd > paraChapterStart && selStart < paraChapterEnd) {
-                val localStart = (selStart - paraChapterStart).coerceIn(0, raw.length)
-                val localEnd = (selEnd - paraChapterStart).coerceIn(localStart, raw.length)
+                val localStart = map(selStart - paraChapterStart)
+                val localEnd = map(selEnd - paraChapterStart)
                 if (localEnd > localStart) {
                     addStyle(
                         SpanStyle(background = palette.accent.copy(alpha = 0.28f)),
@@ -2033,22 +2411,41 @@ private fun buildParagraphAnnotatedString(
         if (focusLineMode) {
             val dimmedColor = palette.primaryText.copy(alpha = 0.35f)
             if (activeRef == null) {
-                addStyle(SpanStyle(color = dimmedColor), 0, raw.length)
+                addStyle(SpanStyle(color = dimmedColor), 0, visible.length)
             } else {
-                val start = activeRef.startOffsetInPara.coerceIn(0, raw.length)
-                val end = activeRef.endOffsetInPara.coerceIn(start, raw.length)
+                val start = map(activeRef.startOffsetInPara)
+                val end = map(activeRef.endOffsetInPara)
                 if (start > 0) {
                     addStyle(SpanStyle(color = dimmedColor), 0, start)
                 }
                 if (end > start) {
                     addStyle(SpanStyle(color = palette.primaryText), start, end)
                 }
-                if (end < raw.length) {
-                    addStyle(SpanStyle(color = dimmedColor), end, raw.length)
+                if (end < visible.length) {
+                    addStyle(SpanStyle(color = dimmedColor), end, visible.length)
                 }
             }
         }
     }
+}
+
+/** Maps every raw index [0, raw.length] to the visible index after removing emphasis markers. */
+private fun buildRawToVisibleMap(raw: String): IntArray {
+    val map = IntArray(raw.length + 1)
+    var visible = 0
+    var i = 0
+    while (i < raw.length) {
+        map[i] = visible
+        if (raw[i] == InlineStyleMarker.ESCAPE && i + 1 < raw.length) {
+            map[i + 1] = visible
+            i += 2
+            continue
+        }
+        visible++
+        i++
+    }
+    map[raw.length] = visible
+    return map
 }
 
 @Composable
@@ -2169,6 +2566,7 @@ private fun ReaderOverlayBars(
     onOpenSearchSheet: () -> Unit,
     onToggleBookmark: () -> Unit,
     onOpenAnnotationsSheet: () -> Unit,
+    onOpenAiSheet: () -> Unit,
     onOpenChapterDrawer: () -> Unit,
     onOpenTypographySettings: () -> Unit,
     onCycleQuickTheme: () -> Unit,
@@ -2242,6 +2640,12 @@ private fun ReaderOverlayBars(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        ReaderPillIconButton(
+                            icon = Icons.Outlined.AutoAwesome,
+                            contentDescription = "AI 阅读助手",
+                            tint = palette.accent,
+                            onClick = onOpenAiSheet
+                        )
                         ReaderPillIconButton(
                             icon = Icons.Outlined.Search,
                             contentDescription = "全书搜索",

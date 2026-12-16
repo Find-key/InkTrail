@@ -37,7 +37,20 @@ interface BookFileStorage {
 
     fun saveCoverImageFromUri(bookId: String, uriString: String): String
 
+    fun saveCoverImageFromFile(bookId: String, sourceFile: File): String
+
     fun deleteCoverFile(coverPath: String?): Boolean
+
+    /** App-private directory holding extracted EPUB/MOBI images for one book. */
+    fun imagesDir(bookId: String): File
+
+    fun deleteImagesDir(bookId: String): Boolean
+
+    /**
+     * Writes normalized plain text (with inline image placeholders) and returns the new file path.
+     * Used when converting a rich book into the byte-offset TXT pipeline.
+     */
+    fun writeNormalizedText(bookId: String, text: String): File
 }
 
 @Singleton
@@ -58,13 +71,22 @@ class AndroidBookFileStorage @Inject constructor(
         val rawTitle = metadata.displayName ?: uri.lastPathSegment ?: DEFAULT_BOOK_TITLE
         val cleanTitle = deriveBookTitle(rawTitle)
 
+        // Preserve the original extension so the format detector can sniff it reliably later.
+        val originalExt = rawTitle.substringAfterLast('.', "")
+            .lowercase()
+            .takeIf { it.isNotEmpty() && it.length <= 5 && it.all(Char::isLetterOrDigit) }
+            ?: "bin"
+        val storedFile = File(booksDir, "$bookId.$originalExt").also {
+            if (targetFile.exists()) targetFile.delete()
+        }
+
         var totalCopied = 0L
         try {
             val input = context.contentResolver.openInputStream(uri)
                 ?: throw IOException("无法打开所选文件，可能缺少读取权限")
 
             input.use { source ->
-                FileOutputStream(targetFile).use { output ->
+                FileOutputStream(storedFile).use { output ->
                     val buffer = ByteArray(COPY_BUFFER_SIZE)
                     onProgress(0L, metadata.sizeBytes)
                     while (true) {
@@ -79,19 +101,34 @@ class AndroidBookFileStorage @Inject constructor(
             }
 
             if (totalCopied <= 0L) {
-                targetFile.delete()
+                storedFile.delete()
                 throw EmptyBookException()
             }
 
             return CopiedBookFile(
                 title = cleanTitle,
-                filePath = targetFile.absolutePath,
+                filePath = storedFile.absolutePath,
                 fileSizeBytes = totalCopied
             )
         } catch (t: Throwable) {
-            targetFile.delete()
+            storedFile.delete()
             throw t
         }
+    }
+
+    override fun imagesDir(bookId: String): File =
+        File(File(context.filesDir, BOOKS_DIR_NAME), "$bookId.images").apply { mkdirs() }
+
+    override fun deleteImagesDir(bookId: String): Boolean {
+        val dir = File(File(context.filesDir, BOOKS_DIR_NAME), "$bookId.images")
+        return !dir.exists() || dir.deleteRecursively()
+    }
+
+    override fun writeNormalizedText(bookId: String, text: String): File {
+        val booksDir = File(context.filesDir, BOOKS_DIR_NAME).apply { mkdirs() }
+        val target = File(booksDir, "$bookId.txt")
+        target.writeText(text, Charsets.UTF_8)
+        return target
     }
 
     override fun openInputStream(filePath: String): InputStream {
@@ -109,6 +146,16 @@ class AndroidBookFileStorage @Inject constructor(
 
     override fun saveCoverImageFromUri(bookId: String, uriString: String): String {
         val uri = Uri.parse(uriString)
+        return saveCoverFromStream(bookId) { context.contentResolver.openInputStream(uri) }
+    }
+
+    override fun saveCoverImageFromFile(bookId: String, sourceFile: File): String {
+        return saveCoverFromStream(bookId) {
+            if (sourceFile.exists()) FileInputStream(sourceFile) else null
+        }
+    }
+
+    private fun saveCoverFromStream(bookId: String, openStream: () -> InputStream?): String {
         val coversDir = File(context.filesDir, COVERS_DIR_NAME).apply { mkdirs() }
         // Clean up older cover files for this book
         coversDir.listFiles()?.forEach { existing ->
@@ -119,9 +166,10 @@ class AndroidBookFileStorage @Inject constructor(
         val targetFile = File(coversDir, "${bookId}_${System.currentTimeMillis()}.jpg")
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
+        val boundsStream = openStream() ?: throw IOException("无法读取所选封面图片")
+        boundsStream.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IOException("无法读取所选封面图片")
+        }
 
         val maxDim = max(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
@@ -130,7 +178,7 @@ class AndroidBookFileStorage @Inject constructor(
         }
 
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+        val bitmap = openStream()?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         } ?: throw IOException("无法解码所选封面图片")
 

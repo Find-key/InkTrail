@@ -9,3 +9,7 @@
 .DS_Store
 local.properties
 SPEC.md
+
+# Course documents / LibreOffice lock files
+*.docx
+.~lock.*#

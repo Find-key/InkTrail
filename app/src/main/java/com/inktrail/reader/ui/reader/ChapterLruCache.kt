@@ -4,6 +4,7 @@ import com.inktrail.reader.domain.model.PageSlice
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.cleaner.TextOffsetMapping
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 
 /**
  * Immutable specification determining how chapter text is paginated into screen-sized slices.
@@ -16,7 +17,8 @@ data class PaginationSpec(
     val horizontalMarginDp: Int,
     val paragraphSpacingDp: Int,
     val fontFamily: ReaderFontFamily = ReaderFontFamily.WENKAI,
-    val justifiedAlignment: Boolean = true
+    val justifiedAlignment: Boolean = true,
+    val chineseConversionMode: ChineseConversionMode = ChineseConversionMode.NONE
 ) {
     val isValid: Boolean
         get() = contentWidthPx > 0 && contentHeightPx > 0

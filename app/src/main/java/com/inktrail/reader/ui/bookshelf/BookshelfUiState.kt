@@ -6,6 +6,7 @@ import com.inktrail.reader.domain.model.ReaderPreferences
 
 enum class HomeTab(val label: String) {
     BOOKSHELF("书架"),
+    STATS("统计"),
     SETTINGS("设置")
 }
 
@@ -21,6 +22,13 @@ enum class BookshelfFilter(val label: String) {
     READING("在读"),
     UNREAD("未读"),
     FINISHED("已读完")
+}
+
+sealed interface LlmConnectionTestState {
+    data object Idle : LlmConnectionTestState
+    data object Testing : LlmConnectionTestState
+    data class Success(val message: String) : LlmConnectionTestState
+    data class Error(val message: String) : LlmConnectionTestState
 }
 
 data class BookshelfUiState(
@@ -39,7 +47,8 @@ data class BookshelfUiState(
     val infoBook: Book? = null,
     val importProgress: ImportProgress? = null,
     val pendingDeleteBook: Book? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val llmTestState: LlmConnectionTestState = LlmConnectionTestState.Idle
 ) {
     val isImporting: Boolean
         get() = importProgress != null &&
@@ -85,8 +94,8 @@ data class BookshelfUiState(
         }
 }
 
-private fun Book.isUnread(): Boolean = currentChapterIndex == 0 && currentCharOffset == 0
+internal fun Book.isUnread(): Boolean = currentChapterIndex == 0 && currentCharOffset == 0
 
-private fun Book.isFinished(): Boolean =
+internal fun Book.isFinished(): Boolean =
     totalChapters > 1 && currentChapterIndex >= totalChapters - 1
 

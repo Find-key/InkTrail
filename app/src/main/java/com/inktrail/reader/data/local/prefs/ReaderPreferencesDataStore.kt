@@ -7,12 +7,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.inktrail.reader.domain.model.PageTurnMode
 import com.inktrail.reader.domain.model.ReaderFontFamily
 import com.inktrail.reader.domain.model.ReaderPreferences
 import com.inktrail.reader.domain.model.ReaderTheme
 import com.inktrail.reader.domain.repository.ReaderPreferencesRepository
+import com.inktrail.reader.engine.converter.ChineseConversionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -76,8 +78,29 @@ class ReaderPreferencesDataStore @Inject constructor(
                 normalizeParagraphIndent = prefs[Keys.NORMALIZE_PARAGRAPH_INDENT] ?: false,
                 focusLineMode = prefs[Keys.FOCUS_LINE_MODE] ?: false,
                 spoilerFreeMode = prefs[Keys.SPOILER_FREE_MODE] ?: false,
-                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: ReaderPreferences.DEFAULT_USE_DYNAMIC_COLOR,
-                einkMode = prefs[Keys.EINK_MODE] ?: false
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR]
+                    ?: ReaderPreferences.DEFAULT_USE_DYNAMIC_COLOR,
+                einkMode = prefs[Keys.EINK_MODE] ?: false,
+                llmBaseUrl = prefs[Keys.LLM_BASE_URL] ?: ReaderPreferences.DEFAULT_LLM_BASE_URL,
+                llmApiKey = prefs[Keys.LLM_API_KEY] ?: "",
+                llmModel = prefs[Keys.LLM_MODEL] ?: ReaderPreferences.DEFAULT_LLM_MODEL,
+                totalReadingSeconds = prefs[Keys.TOTAL_READING_SECONDS] ?: 0L,
+                todayReadingSeconds = run {
+                    val today = java.time.LocalDate.now().toString()
+                    if (prefs[Keys.TODAY_READING_DATE] == today) {
+                        prefs[Keys.TODAY_READING_SECONDS] ?: 0L
+                    } else {
+                        0L
+                    }
+                },
+                chineseConversionMode = ChineseConversionMode.fromName(prefs[Keys.CHINESE_CONVERSION_MODE]),
+                focusLineSensitivity = (prefs[Keys.FOCUS_LINE_SENSITIVITY]
+                    ?: ReaderPreferences.DEFAULT_FOCUS_LINE_SENSITIVITY)
+                    .coerceIn(
+                        ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY,
+                        ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY
+                    ),
+                hasSeenReaderGuide = prefs[Keys.HAS_SEEN_READER_GUIDE] ?: false
             )
         }
 
@@ -187,6 +210,50 @@ class ReaderPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.EINK_MODE] = enabled }
     }
 
+    override suspend fun updateLlmBaseUrl(baseUrl: String) {
+        dataStore.edit { it[Keys.LLM_BASE_URL] = baseUrl.trim() }
+    }
+
+    override suspend fun updateLlmApiKey(apiKey: String) {
+        dataStore.edit { it[Keys.LLM_API_KEY] = apiKey.trim() }
+    }
+
+    override suspend fun updateLlmModel(model: String) {
+        dataStore.edit { it[Keys.LLM_MODEL] = model.trim() }
+    }
+
+    override suspend fun addReadingTime(deltaSeconds: Long) {
+        if (deltaSeconds <= 0L) return
+        val today = java.time.LocalDate.now().toString()
+        dataStore.edit { prefs ->
+            val currentTotal = prefs[Keys.TOTAL_READING_SECONDS] ?: 0L
+            val currentToday = if (prefs[Keys.TODAY_READING_DATE] == today) {
+                prefs[Keys.TODAY_READING_SECONDS] ?: 0L
+            } else {
+                0L
+            }
+            prefs[Keys.TOTAL_READING_SECONDS] = currentTotal + deltaSeconds
+            prefs[Keys.TODAY_READING_DATE] = today
+            prefs[Keys.TODAY_READING_SECONDS] = currentToday + deltaSeconds
+        }
+    }
+
+    override suspend fun updateChineseConversionMode(mode: ChineseConversionMode) {
+        dataStore.edit { it[Keys.CHINESE_CONVERSION_MODE] = mode.name }
+    }
+
+    override suspend fun updateFocusLineSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(
+            ReaderPreferences.MIN_FOCUS_LINE_SENSITIVITY,
+            ReaderPreferences.MAX_FOCUS_LINE_SENSITIVITY
+        )
+        dataStore.edit { it[Keys.FOCUS_LINE_SENSITIVITY] = clamped }
+    }
+
+    override suspend fun updateHasSeenReaderGuide(seen: Boolean) {
+        dataStore.edit { it[Keys.HAS_SEEN_READER_GUIDE] = seen }
+    }
+
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
@@ -209,5 +276,14 @@ class ReaderPreferencesDataStore @Inject constructor(
         val SPOILER_FREE_MODE = booleanPreferencesKey("spoiler_free_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val EINK_MODE = booleanPreferencesKey("eink_mode")
+        val LLM_BASE_URL = stringPreferencesKey("llm_base_url")
+        val LLM_API_KEY = stringPreferencesKey("llm_api_key")
+        val LLM_MODEL = stringPreferencesKey("llm_model")
+        val TOTAL_READING_SECONDS = longPreferencesKey("total_reading_seconds")
+        val TODAY_READING_SECONDS = longPreferencesKey("today_reading_seconds")
+        val TODAY_READING_DATE = stringPreferencesKey("today_reading_date")
+        val CHINESE_CONVERSION_MODE = stringPreferencesKey("chinese_conversion_mode")
+        val FOCUS_LINE_SENSITIVITY = floatPreferencesKey("focus_line_sensitivity")
+        val HAS_SEEN_READER_GUIDE = booleanPreferencesKey("has_seen_reader_guide")
     }
 }

@@ -5,6 +5,9 @@ import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.HighlightRange
 import com.inktrail.reader.domain.model.PageSlice
 import com.inktrail.reader.domain.model.ReaderPreferences
+import com.inktrail.reader.engine.ai.CharacterGraphResult
+import com.inktrail.reader.engine.ai.PlotSummaryResult
+import com.inktrail.reader.engine.ai.TermExplanationResult
 import com.inktrail.reader.engine.search.SearchHit
 
 enum class ReaderPanel {
@@ -12,7 +15,9 @@ enum class ReaderPanel {
     CHAPTER_DRAWER,
     TYPOGRAPHY_SETTINGS,
     SEARCH_SHEET,
-    ANNOTATIONS_SHEET
+    ANNOTATIONS_SHEET,
+    AI_SHEET,
+    TERM_EXPLANATION_SHEET
 }
 
 data class TextSelectionState(
@@ -79,6 +84,18 @@ data class ReaderUiState(
     val isSearching: Boolean = false,
     val hasExecutedSearch: Boolean = false,
     val searchResults: List<SearchHit> = emptyList(),
+    val isGeneratingPlotSummary: Boolean = false,
+    val plotSummaryResult: PlotSummaryResult? = null,
+    val plotSummaryError: String? = null,
+    val isGeneratingCharacterGraph: Boolean = false,
+    val characterGraphResult: CharacterGraphResult? = null,
+    val characterGraphError: String? = null,
+    val termQuery: String = "",
+    val isExplainingTerm: Boolean = false,
+    val termExplanationResult: TermExplanationResult? = null,
+    val termExplanationError: String? = null,
+    val isTermExplanationSaved: Boolean = false,
+    val sessionReadingSeconds: Long = 0L,
     val isLoading: Boolean = true,
     val isMenuVisible: Boolean = false,
     val activePanel: ReaderPanel = ReaderPanel.NONE,
