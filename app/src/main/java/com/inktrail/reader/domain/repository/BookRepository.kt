@@ -2,6 +2,7 @@ package com.inktrail.reader.domain.repository
 
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.Chapter
+import com.inktrail.reader.domain.model.TextCoordSpace
 import kotlinx.coroutines.flow.Flow
 
 interface BookRepository {
@@ -21,7 +22,17 @@ interface BookRepository {
 
     suspend fun saveImportedBook(book: Book, chapters: List<Chapter>)
 
-    suspend fun updateReadingProgress(bookId: String, chapterIndex: Int, charOffset: Int)
+    suspend fun updateReadingProgress(
+        bookId: String,
+        chapterIndex: Int,
+        charOffset: Int,
+        coordSpace: TextCoordSpace = TextCoordSpace.SOURCE_TEXT
+    )
+
+    suspend fun touchLastReadAt(
+        bookId: String,
+        lastReadAt: Long = System.currentTimeMillis()
+    )
 
     suspend fun updateBookCover(bookId: String, coverPath: String?)
 

@@ -47,15 +47,19 @@ class SearchInBookUseCase @Inject constructor(
             val raw = bookRepository.readChapterRawText(book, chapter)
             if (raw.isEmpty()) continue
             val cleaned = textCleaner.clean(raw, cleanerOptions)
-            if (cleaned.isEmpty()) continue
+            if (cleaned.isEmpty() || !searchEngine.hasCandidateMatch(cleaned, trimmed)) continue
+
+            val cleanedResult = textCleaner.cleanWithMapping(raw, cleanerOptions)
+            if (cleanedResult.text.isEmpty()) continue
 
             val chapterHits = searchEngine.searchInChapter(
                 chapterIndex = chapter.chapterIndex,
                 chapterTitle = chapter.title,
-                chapterText = cleaned,
+                chapterText = cleanedResult.text,
                 query = trimmed,
                 anchor = anchor,
-                spoilerFreeMode = spoilerFreeMode
+                spoilerFreeMode = spoilerFreeMode,
+                offsetMapping = cleanedResult.mapping
             )
             for (hit in chapterHits) {
                 hits += hit

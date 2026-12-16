@@ -1,10 +1,12 @@
 package com.inktrail.reader.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.inktrail.reader.domain.model.HighlightRange
+import com.inktrail.reader.domain.model.TextCoordSpace
 
 @Entity(
     tableName = "annotations",
@@ -32,7 +34,9 @@ data class AnnotationEntity(
     val noteContent: String?,
     val colorHex: Long,
     val isBookmark: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    @ColumnInfo(defaultValue = "0")
+    val coordSpace: Int = TextCoordSpace.LEGACY_DISPLAY.code
 )
 
 fun AnnotationEntity.toDomain(): HighlightRange = HighlightRange(
@@ -45,7 +49,8 @@ fun AnnotationEntity.toDomain(): HighlightRange = HighlightRange(
     noteContent = noteContent,
     colorHex = colorHex,
     isBookmark = isBookmark,
-    createdAt = createdAt
+    createdAt = createdAt,
+    coordSpace = TextCoordSpace.fromCode(coordSpace)
 )
 
 fun HighlightRange.toEntity(): AnnotationEntity = AnnotationEntity(
@@ -58,5 +63,6 @@ fun HighlightRange.toEntity(): AnnotationEntity = AnnotationEntity(
     noteContent = noteContent,
     colorHex = colorHex,
     isBookmark = isBookmark,
-    createdAt = createdAt
+    createdAt = createdAt,
+    coordSpace = coordSpace.code
 )

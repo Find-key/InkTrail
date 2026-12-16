@@ -1,9 +1,11 @@
 package com.inktrail.reader.data.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.BookFormat
+import com.inktrail.reader.domain.model.TextCoordSpace
 
 @Entity(tableName = "books")
 data class BookEntity(
@@ -21,7 +23,9 @@ data class BookEntity(
     val coverPath: String? = null,
     val format: String = "TXT",
     val hasInlineImages: Boolean = false,
-    val readingTimeSeconds: Long = 0L
+    val readingTimeSeconds: Long = 0L,
+    @ColumnInfo(defaultValue = "0")
+    val coordSpace: Int = TextCoordSpace.LEGACY_DISPLAY.code
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -38,7 +42,8 @@ fun BookEntity.toDomain(): Book = Book(
     coverPath = coverPath,
     format = runCatching { BookFormat.valueOf(format) }.getOrDefault(BookFormat.TXT),
     hasInlineImages = hasInlineImages,
-    readingTimeSeconds = readingTimeSeconds
+    readingTimeSeconds = readingTimeSeconds,
+    coordSpace = TextCoordSpace.fromCode(coordSpace)
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -55,5 +60,6 @@ fun Book.toEntity(): BookEntity = BookEntity(
     coverPath = coverPath,
     format = format.name,
     hasInlineImages = hasInlineImages,
-    readingTimeSeconds = readingTimeSeconds
+    readingTimeSeconds = readingTimeSeconds,
+    coordSpace = coordSpace.code
 )

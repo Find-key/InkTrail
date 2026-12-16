@@ -9,6 +9,7 @@ import com.inktrail.reader.data.local.storage.ChapterByteReader
 import com.inktrail.reader.di.IoDispatcher
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.Chapter
+import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.BookRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -70,13 +71,25 @@ class BookRepositoryImpl @Inject constructor(
     override suspend fun updateReadingProgress(
         bookId: String,
         chapterIndex: Int,
-        charOffset: Int
+        charOffset: Int,
+        coordSpace: TextCoordSpace
     ) = withContext(ioDispatcher) {
         bookDao.updateReadingProgress(
             bookId = bookId,
             chapterIndex = chapterIndex.coerceAtLeast(0),
             charOffset = charOffset.coerceAtLeast(0),
+            coordSpace = coordSpace.code,
             lastReadAt = System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun touchLastReadAt(
+        bookId: String,
+        lastReadAt: Long
+    ) = withContext(ioDispatcher) {
+        bookDao.updateLastReadAt(
+            bookId = bookId,
+            lastReadAt = lastReadAt
         )
     }
 

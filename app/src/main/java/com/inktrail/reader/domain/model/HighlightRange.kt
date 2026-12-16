@@ -13,5 +13,6 @@ data class HighlightRange(
     val noteContent: String? = null,
     val colorHex: Long,
     val isBookmark: Boolean = false,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val coordSpace: TextCoordSpace = TextCoordSpace.LEGACY_DISPLAY
 )

@@ -8,6 +8,7 @@ import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.BookFormat as DomainBookFormat
 import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.ImportProgress
+import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.BookRepository
 import com.inktrail.reader.engine.encoding.CharsetDetector
 import com.inktrail.reader.engine.importer.BookFormat
@@ -152,7 +153,8 @@ class ImportBookUseCase @Inject constructor(
                     BookFormat.MOBI -> DomainBookFormat.MOBI
                     BookFormat.TXT -> DomainBookFormat.TXT
                 },
-                hasInlineImages = usedImagesDir
+                hasInlineImages = usedImagesDir,
+                coordSpace = TextCoordSpace.SOURCE_TEXT
             )
             val chapters = slices.map { slice ->
                 Chapter(

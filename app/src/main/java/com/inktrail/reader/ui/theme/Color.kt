@@ -18,8 +18,10 @@ val InkSecondaryContainer = Color(0xFFF0E6DC)
 val InkOnSecondaryContainer = Color(0xFF3A2316)
 
 val InkSealRed = Color(0xFFB84A39)
+val InkError = Color(0xFFA82018)
 val InkTextPrimary = Color(0xFF1E2022)
 val InkTextSecondary = Color(0xFF686A6E)
+val InkDivider = Color(0x16000000)
 
 // Modern Ink & Paper Dark Tokens
 val InkNightBg = Color(0xFF111318)
@@ -30,8 +32,10 @@ val InkNightOutline = Color(0xFF313845)
 val InkNightPrimary = Color(0xFF7DA7CF)
 val InkNightPrimaryContainer = Color(0xFF21364A)
 val InkNightSealRed = Color(0xFFD96B59)
+val InkNightError = Color(0xFFF28B82)
 val InkNightTextPrimary = Color(0xFFE6E4DE)
 val InkNightTextSecondary = Color(0xFF989CA3)
+val InkNightDivider = Color(0x26FFFFFF)
 
 // E-Ink First-Class High-Contrast Tokens (Readest-inspired)
 val EinkBg = Color(0xFFFFFFFF)
@@ -42,6 +46,7 @@ val EinkPrimary = Color(0xFF000000)
 val EinkOnPrimary = Color(0xFFFFFFFF)
 val EinkPrimaryContainer = Color(0xFFEAEAEA)
 val EinkTextSecondary = Color(0xFF3A3A3A)
+val EinkDisabledContent = Color(0xFF555555)
 
 // Highlight Palette
 val HighlightAmber = 0xFFFFE082L

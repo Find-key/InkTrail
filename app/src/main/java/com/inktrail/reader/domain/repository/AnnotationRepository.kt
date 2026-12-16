@@ -1,6 +1,7 @@
 package com.inktrail.reader.domain.repository
 
 import com.inktrail.reader.domain.model.HighlightRange
+import com.inktrail.reader.domain.model.TextCoordSpace
 import kotlinx.coroutines.flow.Flow
 
 interface AnnotationRepository {
@@ -17,14 +18,18 @@ interface AnnotationRepository {
         endOffset: Int,
         selectedText: String,
         colorHex: Long,
-        noteContent: String? = null
+        noteContent: String? = null,
+        coordSpace: TextCoordSpace = TextCoordSpace.LEGACY_DISPLAY,
+        chapterSourceText: String? = null
     )
 
     suspend fun eraseHighlightRange(
         bookId: String,
         chapterIndex: Int,
         eraseStart: Int,
-        eraseEnd: Int
+        eraseEnd: Int,
+        coordSpace: TextCoordSpace = TextCoordSpace.LEGACY_DISPLAY,
+        chapterSourceText: String? = null
     )
 
     suspend fun updateNote(annotationId: Long, noteContent: String?)
@@ -35,6 +40,7 @@ interface AnnotationRepository {
         bookId: String,
         chapterIndex: Int,
         charOffset: Int,
-        previewText: String
+        previewText: String,
+        coordSpace: TextCoordSpace = TextCoordSpace.LEGACY_DISPLAY
     ): Boolean
 }

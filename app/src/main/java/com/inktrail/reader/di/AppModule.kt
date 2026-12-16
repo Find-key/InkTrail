@@ -38,6 +38,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -48,6 +51,18 @@ annotation class IoDispatcher
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PaginationDispatcher
+
+internal fun createPaginationDispatcher(
+    threadName: String = "inktrail-paginator"
+): ExecutorCoroutineDispatcher = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, threadName).apply {
+        isDaemon = true
+    }
+}.asCoroutineDispatcher()
 
 private val Context.readerPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "reader_preferences"
@@ -64,6 +79,11 @@ object EngineAndStorageModule {
     @Provides
     @DefaultDispatcher
     fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    @Provides
+    @Singleton
+    @PaginationDispatcher
+    fun providePaginationDispatcher(): CoroutineDispatcher = createPaginationDispatcher()
 
     @Provides
     @Singleton
@@ -116,7 +136,8 @@ object EngineAndStorageModule {
     ).addMigrations(
         InkTrailDatabase.MIGRATION_1_2,
         InkTrailDatabase.MIGRATION_2_3,
-        InkTrailDatabase.MIGRATION_3_4
+        InkTrailDatabase.MIGRATION_3_4,
+        InkTrailDatabase.MIGRATION_4_5
     ).build()
 
     @Provides

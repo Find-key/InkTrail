@@ -23,6 +23,15 @@ interface AnnotationDao {
     suspend fun getHighlightsForChapter(bookId: String, chapterIndex: Int): List<AnnotationEntity>
 
     @Query(
+        "SELECT * FROM annotations WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND isBookmark = 0 AND coordSpace = :coordSpace ORDER BY startOffset ASC"
+    )
+    suspend fun getHighlightsForChapterByCoordSpace(
+        bookId: String,
+        chapterIndex: Int,
+        coordSpace: Int
+    ): List<AnnotationEntity>
+
+    @Query(
         "SELECT * FROM annotations WHERE bookId = :bookId AND isBookmark = 1 ORDER BY chapterIndex ASC, startOffset ASC"
     )
     fun observeBookmarksForBook(bookId: String): Flow<List<AnnotationEntity>>
@@ -47,6 +56,15 @@ interface AnnotationDao {
     @Query("DELETE FROM annotations WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND isBookmark = 0")
     suspend fun deleteHighlightsForChapter(bookId: String, chapterIndex: Int)
 
+    @Query(
+        "DELETE FROM annotations WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND isBookmark = 0 AND coordSpace = :coordSpace"
+    )
+    suspend fun deleteHighlightsForChapterByCoordSpace(
+        bookId: String,
+        chapterIndex: Int,
+        coordSpace: Int
+    )
+
     @Transaction
     suspend fun replaceChapterHighlights(
         bookId: String,
@@ -54,6 +72,19 @@ interface AnnotationDao {
         highlights: List<AnnotationEntity>
     ) {
         deleteHighlightsForChapter(bookId, chapterIndex)
+        if (highlights.isNotEmpty()) {
+            insertAnnotations(highlights)
+        }
+    }
+
+    @Transaction
+    suspend fun replaceChapterHighlightsForCoordSpace(
+        bookId: String,
+        chapterIndex: Int,
+        coordSpace: Int,
+        highlights: List<AnnotationEntity>
+    ) {
+        deleteHighlightsForChapterByCoordSpace(bookId, chapterIndex, coordSpace)
         if (highlights.isNotEmpty()) {
             insertAnnotations(highlights)
         }

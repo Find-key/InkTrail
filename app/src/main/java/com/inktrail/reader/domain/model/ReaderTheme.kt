@@ -26,7 +26,7 @@ enum class ReaderTheme(
         backgroundHex = 0xFFF2E8D2L,
         surfaceHex = 0xFFE8DCC0L,
         primaryTextHex = 0xFF3A2D1EL,
-        secondaryTextHex = 0xFF73624CL,
+        secondaryTextHex = 0xFF6B5A45L,
         accentHex = 0xFF8C4A27L,
         isDark = false
     ),
@@ -35,8 +35,8 @@ enum class ReaderTheme(
         backgroundHex = 0xFFD6E6D4L,
         surfaceHex = 0xFFC8DBC6L,
         primaryTextHex = 0xFF1C3021L,
-        secondaryTextHex = 0xFF4F6954L,
-        accentHex = 0xFF2B6B46L,
+        secondaryTextHex = 0xFF465F4AL,
+        accentHex = 0xFF266340L,
         isDark = false
     ),
     DEEP_NIGHT(
@@ -68,6 +68,9 @@ enum class ReaderTheme(
     );
 
     companion object {
+        val paperThemes: List<ReaderTheme>
+            get() = entries.filter { it != E_INK }
+
         fun fromName(name: String?): ReaderTheme =
             entries.firstOrNull { it.name == name } ?: PAPER_WHITE
     }

@@ -471,10 +471,13 @@ class PaginatorImagePlaceholderTest {
         val paginator = com.inktrail.reader.engine.paginator.Paginator()
 
         // Simulate a line-aware measurer: it never cuts inside a line, only at newlines.
-        val pages = paginator.paginate(text) { _, start ->
-            val nextNl = text.indexOf('\n', startIndex = start)
-            if (nextNl < 0) text.length else nextNl + 1
-        }
+        val pages = paginator.paginate(
+            text,
+            com.inktrail.reader.engine.paginator.MeasureCallback { _, start ->
+                val nextNl = text.indexOf('\n', startIndex = start)
+                if (nextNl < 0) text.length else nextNl + 1
+            }
+        )
 
         val joined = pages.joinToString("") { it.text }
         assertEquals(text, joined)
@@ -505,7 +508,12 @@ class PaginatorPlaceholderGuardTest {
         val paginator = com.inktrail.reader.engine.paginator.Paginator()
 
         // Deliberately character-count based, ignoring line structure.
-        val pages = paginator.paginate(text) { _, start -> (start + 5).coerceAtMost(text.length) }
+        val pages = paginator.paginate(
+            text,
+            com.inktrail.reader.engine.paginator.MeasureCallback { _, start ->
+                (start + 5).coerceAtMost(text.length)
+            }
+        )
 
         assertEquals(text, pages.joinToString("") { it.text })
         assertTrue(

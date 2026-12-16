@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import android.content.Context
+import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -23,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -69,24 +71,28 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -97,6 +103,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -175,17 +182,27 @@ import com.inktrail.reader.ui.reader.components.ChapterDrawerSheet
 import com.inktrail.reader.ui.reader.components.EditAnnotationDialog
 import com.inktrail.reader.ui.reader.components.HighlightColorChoices
 import com.inktrail.reader.ui.reader.components.TypographySettingsSheet
+import com.inktrail.reader.ui.theme.LocalInkDesignTokens
+import com.inktrail.reader.ui.theme.LocalSystemBarCoordinator
 import com.inktrail.reader.ui.theme.LxgwWenKaiFontFamily
 import com.inktrail.reader.ui.theme.ReaderPalette
+import com.inktrail.reader.ui.theme.SystemBarSpec
+import com.inktrail.reader.ui.theme.applySystemBarSpec
+import com.inktrail.reader.ui.theme.rememberInkIndication
 import com.inktrail.reader.ui.theme.toComposeFontFamily
+import com.inktrail.reader.ui.theme.toInkDesignTokens
+import com.inktrail.reader.ui.theme.toMaterialColorScheme
 import com.inktrail.reader.ui.theme.toPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.roundToInt
 
 @Composable
 fun ReaderRoute(
+    ownerId: String = "reader-route",
+    isForegroundOwner: Boolean = true,
     onBack: () -> Unit,
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
@@ -222,6 +239,8 @@ fun ReaderRoute(
 
     ReaderScreen(
         uiState = uiState,
+        ownerId = ownerId,
+        isForegroundOwner = isForegroundOwner,
         onBack = {
             viewModel.persistProgressImmediate()
             onBack()
@@ -307,6 +326,8 @@ fun ReaderRoute(
 @Composable
 fun ReaderScreen(
     uiState: ReaderUiState,
+    ownerId: String = rememberSaveable { UUID.randomUUID().toString() },
+    isForegroundOwner: Boolean = true,
     onBack: () -> Unit,
     onRemoveMissingBook: () -> Unit,
     onUpdatePaginationEnv: (PaginationSpec, ComposeTextMeasureCallback) -> Unit,
@@ -376,7 +397,9 @@ fun ReaderScreen(
     onClearStatusMessage: () -> Unit
 ) {
     val prefs = uiState.preferences
-    val palette = prefs.resolvedReaderTheme.toPalette(forceEink = prefs.einkMode)
+    val palette = remember(prefs.resolvedReaderTheme, prefs.einkMode) {
+        prefs.resolvedReaderTheme.toPalette(forceEink = prefs.einkMode)
+    }
     val animatedBackground by animateColorAsState(palette.background, label = "readerBg")
     val resolvedBackground = if (palette.isEink) palette.background else animatedBackground
     val view = LocalView.current
@@ -401,47 +424,65 @@ fun ReaderScreen(
         }
     }
 
-    // Sync immersive status bars and light/dark status bar icons
     val showSystemBars = uiState.isMenuVisible || uiState.activePanel != ReaderPanel.NONE
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.isAppearanceLightStatusBars = !palette.theme.isDark
-            if (showSystemBars) {
-                controller.show(WindowInsetsCompat.Type.statusBars())
-            } else {
-                controller.hide(WindowInsetsCompat.Type.statusBars())
-            }
-        }
-    }
+    val isDarkTheme = palette.theme.isDark && !palette.isEink
+    val coordinator = LocalSystemBarCoordinator.current
 
-    // Apply window brightness & restore when leaving reader
-    DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        val originalBrightness = window?.attributes?.screenBrightness ?: -1f
-        onDispose {
-            if (window != null) {
-                val lp = window.attributes
-                lp.screenBrightness = originalBrightness
-                window.attributes = lp
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.show(WindowInsetsCompat.Type.statusBars())
-            }
-        }
-    }
-
+    // Local brightness preview during edge-drag or settings-slider drag so DataStore is only written on drag end.
+    var previewBrightness by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(prefs.readerBrightness) {
-        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-        val lp = window.attributes
-        lp.screenBrightness = if (prefs.readerBrightness < 0f) {
-            -1f
+        previewBrightness = null
+    }
+    val effectiveBrightness = previewBrightness ?: prefs.readerBrightness
+    val targetScreenBrightness = if (effectiveBrightness < 0f) {
+        -1f
+    } else {
+        effectiveBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+    }
+
+    val desiredSystemBarSpec = SystemBarSpec(
+        lightStatusBars = !isDarkTheme,
+        lightNavigationBars = !isDarkTheme,
+        statusBarVisible = showSystemBars,
+        navBarContrastEnforced = false,
+        legacyStatusBarColor = android.graphics.Color.TRANSPARENT,
+        legacyNavBarColor = android.graphics.Color.TRANSPARENT,
+        immersiveBehavior = true,
+        screenBrightness = targetScreenBrightness
+    )
+
+    if (!view.isInEditMode) {
+        if (coordinator != null) {
+            if (isForegroundOwner) {
+                SideEffect {
+                    coordinator.updateReaderSpec(ownerId = ownerId, spec = desiredSystemBarSpec)
+                }
+            }
+            DisposableEffect(coordinator, ownerId) {
+                onDispose {
+                    coordinator.clearReaderSpec(ownerId = ownerId)
+                }
+            }
         } else {
-            prefs.readerBrightness.coerceIn(ReaderPreferences.MIN_BRIGHTNESS, ReaderPreferences.MAX_BRIGHTNESS)
+            // Standalone fallback only when ReaderScreen is hosted outside InkTrailTheme
+            SideEffect {
+                val window = (view.context as? Activity)?.window ?: return@SideEffect
+                applySystemBarSpec(window = window, view = view, spec = desiredSystemBarSpec, previous = null)
+            }
+            DisposableEffect(view) {
+                val window = (view.context as? Activity)?.window
+                val originalBrightness = window?.attributes?.screenBrightness ?: -1f
+                onDispose {
+                    if (window != null) {
+                        val lp = window.attributes
+                        lp.screenBrightness = originalBrightness
+                        window.attributes = lp
+                        val controller = WindowCompat.getInsetsController(window, view)
+                        controller.show(WindowInsetsCompat.Type.statusBars())
+                    }
+                }
+            }
         }
-        window.attributes = lp
     }
 
     // Edge brightness gesture indicator state
@@ -515,11 +556,27 @@ fun ReaderScreen(
     }
     val blankLineHeightDp = with(density) { blankLineHeightPx.toDp() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(resolvedBackground)
+    val readerColorScheme = remember(palette) { palette.toMaterialColorScheme() }
+    val readerDesignTokens = remember(palette) { palette.toInkDesignTokens() }
+
+    MaterialTheme(
+        colorScheme = readerColorScheme,
+        typography = MaterialTheme.typography
     ) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        val resolvedRippleConfig = if (palette.isEink) null else LocalRippleConfiguration.current
+        @OptIn(ExperimentalMaterial3Api::class)
+        CompositionLocalProvider(
+            LocalInkDesignTokens provides readerDesignTokens,
+            LocalContentColor provides palette.primaryText,
+            LocalIndication provides rememberInkIndication(isEink = palette.isEink),
+            LocalRippleConfiguration provides resolvedRippleConfig
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(resolvedBackground)
+            ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -684,8 +741,9 @@ fun ReaderScreen(
             uiState.pendingSelection == null &&
             uiState.editingAnnotation == null
         ) {
+            val latestPersistedBrightness by rememberUpdatedState(prefs.readerBrightness)
             val latestBrightness by rememberUpdatedState(
-                if (prefs.readerBrightness < 0f) 0.5f else prefs.readerBrightness
+                if (effectiveBrightness < 0f) 0.5f else effectiveBrightness
             )
             Box(
                 modifier = Modifier
@@ -694,27 +752,41 @@ fun ReaderScreen(
                     .width(28.dp)
                     .pointerInput(Unit) {
                         var currentVal = latestBrightness
+                        var didDrag = false
                         detectVerticalDragGestures(
                             onDragStart = {
                                 currentVal = latestBrightness
+                                didDrag = false
                                 brightnessOverlayValue = currentVal
+                                previewBrightness = currentVal
                                 isAdjustingBrightness = true
                             },
                             onDragEnd = {
                                 isAdjustingBrightness = false
+                                if (didDrag && currentVal != latestPersistedBrightness) {
+                                    onUpdateReaderBrightness(currentVal)
+                                } else {
+                                    previewBrightness = null
+                                }
                             },
                             onDragCancel = {
                                 isAdjustingBrightness = false
+                                if (didDrag && currentVal != latestPersistedBrightness) {
+                                    onUpdateReaderBrightness(currentVal)
+                                } else {
+                                    previewBrightness = null
+                                }
                             },
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
+                                didDrag = true
                                 val delta = -dragAmount / size.height.toFloat().coerceAtLeast(1f)
                                 currentVal = (currentVal + delta * 1.15f).coerceIn(
                                     ReaderPreferences.MIN_BRIGHTNESS,
                                     ReaderPreferences.MAX_BRIGHTNESS
                                 )
                                 brightnessOverlayValue = currentVal
-                                onUpdateReaderBrightness(currentVal)
+                                previewBrightness = currentVal
                             }
                         )
                     }
@@ -829,6 +901,7 @@ fun ReaderScreen(
             onUpdateTheme = onUpdateTheme,
             onUpdateFontFamily = onUpdateFontFamily,
             onUpdatePageTurnMode = onUpdatePageTurnMode,
+            onPreviewReaderBrightness = { previewBrightness = it },
             onUpdateReaderBrightness = onUpdateReaderBrightness,
             onUpdateVolumeKeyPageTurn = onUpdateVolumeKeyPageTurn,
             onUpdateJustifiedAlignment = onUpdateJustifiedAlignment,
@@ -945,13 +1018,28 @@ fun ReaderScreen(
             )
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 28.dp)
-        )
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 28.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = palette.surface,
+                        contentColor = palette.primaryText,
+                        actionColor = palette.accent,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = if (palette.isEink) {
+                            Modifier.border(1.dp, palette.divider, RoundedCornerShape(14.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1323,55 +1411,60 @@ private fun ReaderPageTurner(
         return
     }
 
-    var currentIndex by remember { mutableIntStateOf(uiState.targetPagerIndex.coerceIn(0, pages.lastIndex)) }
-    var lastSyncedGen by remember { mutableLongStateOf(uiState.windowGeneration) }
     var containerWidthPx by remember { mutableFloatStateOf(1f) }
     val animOffsetPx = remember { Animatable(0f) }
-    var manualDragOffsetPx by remember { mutableFloatStateOf(0f) }
-    var isAnimatingTurn by remember { mutableStateOf(false) }
-    var isDragging by remember { mutableStateOf(false) }
+    var manualDragOffsetState by remember { mutableFloatStateOf(0f) }
+    var controllerStateTick by remember { mutableLongStateOf(0L) }
+    @Suppress("UNUSED_VARIABLE")
+    val readTick = controllerStateTick
+
+    val controller = remember {
+        CoverPageTurnController(
+            initialIndex = uiState.targetPagerIndex.coerceIn(0, pages.lastIndex),
+            initialGeneration = uiState.windowGeneration,
+            scope = coroutineScope,
+            snapOffset = { target -> animOffsetPx.snapTo(target) },
+            animateOffsetTo = { target, durationMillis ->
+                animOffsetPx.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing)
+                )
+            },
+            onScrollStateChanged = { scrolling -> latestOnScrollState(scrolling) },
+            onSettlePage = { settledIndex ->
+                latestPages.getOrNull(settledIndex)?.let { latestOnPageSettled(it) }
+            },
+            onStateChanged = { controllerStateTick++ },
+            onDragOffsetChanged = { manualDragOffsetState = it }
+        )
+    }
 
     // Synchronous generation sync prevents 1-frame stale chapter flashes on window rebuilds.
-    if (lastSyncedGen != uiState.windowGeneration) {
-        lastSyncedGen = uiState.windowGeneration
-        if (!isAnimatingTurn && !isDragging) {
-            currentIndex = uiState.targetPagerIndex.coerceIn(0, pages.lastIndex)
+    controller.syncWindowGeneration(
+        generation = uiState.windowGeneration,
+        targetPagerIndex = uiState.targetPagerIndex,
+        pageCount = pages.size
+    )
+
+    LaunchedEffect(pageTurnMode) {
+        controller.onModeChanged(pageTurnMode, latestPages.size)
+    }
+
+    LaunchedEffect(canSwipePages) {
+        if (!canSwipePages && controller.isDragging) {
+            controller.onDragCancel(latestMode, latestPages.size)
         }
     }
 
-    val safeIndex = currentIndex.coerceIn(0, pages.lastIndex)
+    val safeIndex = controller.safeIndex(pages.size)
 
     fun turnToPage(targetIdx: Int) {
-        val clamped = targetIdx.coerceIn(0, latestPages.lastIndex)
-        if (clamped == safeIndex || isAnimatingTurn) return
-
-        if (latestMode == PageTurnMode.NONE) {
-            currentIndex = clamped
-            manualDragOffsetPx = 0f
-            coroutineScope.launch { animOffsetPx.snapTo(0f) }
-            latestPages.getOrNull(clamped)?.let { latestOnPageSettled(it) }
-            return
-        }
-
-        val goingNext = clamped > safeIndex
-        val width = containerWidthPx.coerceAtLeast(1f)
-        coroutineScope.launch {
-            isAnimatingTurn = true
-            latestOnScrollState(true)
-            try {
-                animOffsetPx.snapTo(0f)
-                animOffsetPx.animateTo(
-                    targetValue = if (goingNext) -width else width,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                )
-                currentIndex = clamped
-                animOffsetPx.snapTo(0f)
-                latestPages.getOrNull(clamped)?.let { latestOnPageSettled(it) }
-            } finally {
-                isAnimatingTurn = false
-                latestOnScrollState(false)
-            }
-        }
+        controller.turnToPage(
+            targetIdx = targetIdx,
+            mode = latestMode,
+            widthPx = containerWidthPx,
+            pageCount = latestPages.size
+        )
     }
 
     DisposableEffect(volumeInterceptor, canInterceptVolume, safeIndex, pages.size, pageTurnMode) {
@@ -1379,11 +1472,11 @@ private fun ReaderPageTurner(
             volumeInterceptor.handler = { keyCode ->
                 when (keyCode) {
                     KeyEvent.KEYCODE_VOLUME_UP -> {
-                        turnToPage(safeIndex - 1)
+                        turnToPage(controller.safeIndex(latestPages.size) - 1)
                         true
                     }
                     KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        turnToPage(safeIndex + 1)
+                        turnToPage(controller.safeIndex(latestPages.size) + 1)
                         true
                     }
                     else -> false
@@ -1454,8 +1547,17 @@ private fun ReaderPageTurner(
         }
     }
 
-    val offsetVal = if (isDragging) manualDragOffsetPx else animOffsetPx.value
-    var noneDragAccumPx by remember(safeIndex, pageTurnMode) { mutableFloatStateOf(0f) }
+    // Continuous horizontal offset reader; only invoked inside derivedStateOf (for discrete
+    // direction transitions) and inside graphicsLayer/drawWithContent (layer/draw phase),
+    // keeping per-frame offset updates out of Composition.
+    val readContinuousOffsetPx: () -> Float = {
+        @Suppress("UNUSED_VARIABLE")
+        val tick = controllerStateTick
+        if (controller.isDragging) manualDragOffsetState else animOffsetPx.value
+    }
+    val coverDirection by remember {
+        derivedStateOf { resolveCoverTurnDirection(readContinuousOffsetPx()) }
+    }
 
     Box(
         modifier = Modifier
@@ -1465,88 +1567,42 @@ private fun ReaderPageTurner(
                 getCurrentPage = { safeIndex },
                 goToPage = { target -> turnToPage(target) }
             )
-            .pointerInput(safeIndex, pages.size, pageTurnMode, canSwipePages) {
+            .pointerInput(pageTurnMode, canSwipePages) {
                 if (!canSwipePages) return@pointerInput
                 val velocityTracker = VelocityTracker()
                 detectHorizontalDragGestures(
                     onDragStart = {
-                        isDragging = true
-                        manualDragOffsetPx = if (isAnimatingTurn) animOffsetPx.value else 0f
-                        noneDragAccumPx = 0f
                         velocityTracker.resetTracking()
-                        latestOnScrollState(true)
+                        controller.onDragStart(
+                            currentAnimOffsetPx = animOffsetPx.value,
+                            widthPx = containerWidthPx,
+                            pageCount = latestPages.size
+                        )
                     },
                     onDragCancel = {
-                        val startSnap = manualDragOffsetPx
-                        isDragging = false
-                        noneDragAccumPx = 0f
-                        coroutineScope.launch {
-                            animOffsetPx.snapTo(startSnap)
-                            animOffsetPx.animateTo(0f, tween(160))
-                            latestOnScrollState(false)
-                        }
+                        controller.onDragCancel(
+                            mode = latestMode,
+                            pageCount = latestPages.size
+                        )
                     },
                     onDragEnd = {
-                        isDragging = false
-                        val width = containerWidthPx.coerceAtLeast(1f)
                         val vx = velocityTracker.calculateVelocity().x
-                        if (latestMode == PageTurnMode.NONE) {
-                            val cur = noneDragAccumPx
-                            noneDragAccumPx = 0f
-                            val nextIdx = when {
-                                (cur < -width * 0.12f || vx < -450f) && safeIndex + 1 < latestPages.size -> safeIndex + 1
-                                (cur > width * 0.12f || vx > 450f) && safeIndex > 0 -> safeIndex - 1
-                                else -> null
-                            }
-                            if (nextIdx != null) {
-                                currentIndex = nextIdx
-                                latestPages.getOrNull(nextIdx)?.let { latestOnPageSettled(it) }
-                            }
-                            latestOnScrollState(false)
-                            return@detectHorizontalDragGestures
-                        }
-
-                        val cur = manualDragOffsetPx
-                        coroutineScope.launch {
-                            isAnimatingTurn = true
-                            try {
-                                animOffsetPx.snapTo(cur)
-                                when {
-                                    (cur < -width * 0.18f || vx < -500f) && safeIndex + 1 < latestPages.size -> {
-                                        animOffsetPx.animateTo(-width, tween(200, easing = FastOutSlowInEasing))
-                                        val nextIdx = safeIndex + 1
-                                        currentIndex = nextIdx
-                                        animOffsetPx.snapTo(0f)
-                                        latestPages.getOrNull(nextIdx)?.let { latestOnPageSettled(it) }
-                                    }
-                                    (cur > width * 0.18f || vx > 500f) && safeIndex > 0 -> {
-                                        animOffsetPx.animateTo(width, tween(200, easing = FastOutSlowInEasing))
-                                        val prevIdx = safeIndex - 1
-                                        currentIndex = prevIdx
-                                        animOffsetPx.snapTo(0f)
-                                        latestPages.getOrNull(prevIdx)?.let { latestOnPageSettled(it) }
-                                    }
-                                    else -> {
-                                        animOffsetPx.animateTo(0f, tween(180))
-                                    }
-                                }
-                            } finally {
-                                isAnimatingTurn = false
-                                latestOnScrollState(false)
-                            }
-                        }
+                        controller.onDragEnd(
+                            mode = latestMode,
+                            widthPx = containerWidthPx,
+                            velocityX = vx,
+                            pageCount = latestPages.size
+                        )
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        if (latestMode == PageTurnMode.NONE) {
-                            noneDragAccumPx += dragAmount
-                            return@detectHorizontalDragGestures
-                        }
-                        val width = containerWidthPx.coerceAtLeast(1f)
-                        val minDrag = if (safeIndex + 1 < latestPages.size) -width else 0f
-                        val maxDrag = if (safeIndex > 0) width else 0f
-                        manualDragOffsetPx = (manualDragOffsetPx + dragAmount).coerceIn(minDrag, maxDrag)
+                        controller.onHorizontalDrag(
+                            dragAmount = dragAmount,
+                            mode = latestMode,
+                            widthPx = containerWidthPx,
+                            pageCount = latestPages.size
+                        )
                     }
                 )
             }
@@ -1559,40 +1615,36 @@ private fun ReaderPageTurner(
             }
 
             PageTurnMode.COVER -> {
-                val underIndex: Int?
-                val overIndex: Int
-                val overTranslationX: Float
-                when {
-                    offsetVal < -0.5f && safeIndex + 1 < pages.size -> {
-                        underIndex = safeIndex
-                        overIndex = safeIndex + 1
-                        overTranslationX = (containerWidthPx + offsetVal).coerceAtLeast(0f)
-                    }
-                    offsetVal > 0.5f && safeIndex > 0 -> {
-                        underIndex = safeIndex - 1
-                        overIndex = safeIndex
-                        overTranslationX = offsetVal.coerceAtLeast(0f)
-                    }
-                    else -> {
-                        underIndex = null
-                        overIndex = safeIndex
-                        overTranslationX = 0f
-                    }
-                }
+                val slots = resolveCoverPageSlots(
+                    direction = coverDirection,
+                    safeIndex = safeIndex,
+                    pageCount = pages.size
+                )
 
-                if (underIndex != null) {
+                if (slots.underIndex != null) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        RenderFullPage(underIndex, active = false)
+                        RenderFullPage(slots.underIndex, active = false)
                     }
                 }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { translationX = overTranslationX }
+                        .graphicsLayer {
+                            translationX = computeCoverOverTranslationX(
+                                direction = slots.direction,
+                                offsetPx = readContinuousOffsetPx(),
+                                containerWidthPx = size.width
+                            )
+                        }
                         .drawWithContent {
                             drawContent()
-                            if (underIndex != null && overTranslationX > 0.5f && overTranslationX < size.width - 0.5f) {
+                            val tx = computeCoverOverTranslationX(
+                                direction = slots.direction,
+                                offsetPx = readContinuousOffsetPx(),
+                                containerWidthPx = size.width
+                            )
+                            if (slots.underIndex != null && tx > 0.5f && tx < size.width - 0.5f) {
                                 if (palette.isEink) {
                                     drawLine(
                                         color = Color.Black,
@@ -1615,7 +1667,7 @@ private fun ReaderPageTurner(
                             }
                         }
                 ) {
-                    RenderFullPage(overIndex, active = underIndex == null)
+                    RenderFullPage(slots.overIndex, active = slots.underIndex == null)
                 }
             }
 
@@ -1643,7 +1695,7 @@ private fun ReaderPageCanvas(
     isActivePage: Boolean,
     focusedLineIndex: Int,
     onActiveLineCountChanged: (Int) -> Unit,
-    chapterHighlights: List<HighlightRange>,
+    chapterHighlights: List<DisplayHighlight>,
     pendingSelection: TextSelectionState?,
     onToggleMenu: () -> Unit,
     onAnimateToPage: (Int) -> Unit,
@@ -1747,43 +1799,47 @@ private fun ReaderPageCanvas(
         return pageItem.slice.startCharOffset + para.startOffsetInSlice + para.visibleToRawOffset(localOffset)
     }
 
-    val pageLines = remember(
-        paragraphs,
-        paragraphLayouts.toMap(),
-        paragraphTopOffsets.toMap()
-    ) {
-        val list = ArrayList<PageLineLocation>()
-        paragraphs.forEachIndexed { paraIdx, para ->
-            if (!para.isBlankLine) {
-                val layout = paragraphLayouts[paraIdx]
-                val paraTop = paragraphTopOffsets[paraIdx] ?: 0f
-                if (layout != null) {
-                    for (lineIdx in 0 until layout.lineCount) {
-                        val localTop = layout.getLineTop(lineIdx)
-                        val localBottom = layout.getLineBottom(lineIdx)
-                        list += PageLineLocation(
-                            paragraphIndex = paraIdx,
-                            localLineIndex = lineIdx,
-                            // Layout offsets are in visible (marker-free) coordinates; store raw
-                            // paragraph offsets so focus-line styling and clause lookup agree.
-                            startOffsetInPara = para.visibleToRawOffset(layout.getLineStart(lineIdx)),
-                            endOffsetInPara = para.visibleToRawOffset(
-                                layout.getLineEnd(lineIdx, visibleEnd = true)
-                            ),
-                            lineTopInParent = paraTop + localTop,
-                            lineBottomInParent = paraTop + localBottom,
-                            lineTopLocal = localTop,
-                            lineBottomLocal = localBottom
-                        )
+    // Build focus-mode line metrics only when focusLineMode is enabled; derivedStateOf tracks
+    // SnapshotStateMap reads directly without allocating toMap() copies or subscribing when disabled.
+    val pageLines by remember(focusLineMode, pageItem.stableKey, paragraphs) {
+        derivedStateOf {
+            if (!focusLineMode) {
+                emptyList()
+            } else {
+                val list = ArrayList<PageLineLocation>()
+                paragraphs.forEachIndexed { paraIdx, para ->
+                    if (!para.isBlankLine) {
+                        val layout = paragraphLayouts[paraIdx]
+                        val paraTop = paragraphTopOffsets[paraIdx] ?: 0f
+                        if (layout != null) {
+                            for (lineIdx in 0 until layout.lineCount) {
+                                val localTop = layout.getLineTop(lineIdx)
+                                val localBottom = layout.getLineBottom(lineIdx)
+                                list += PageLineLocation(
+                                    paragraphIndex = paraIdx,
+                                    localLineIndex = lineIdx,
+                                    startOffsetInPara = layout.getLineStart(lineIdx),
+                                    endOffsetInPara = layout.getLineEnd(lineIdx, visibleEnd = true),
+                                    lineTopInParent = paraTop + localTop,
+                                    lineBottomInParent = paraTop + localBottom,
+                                    lineTopLocal = localTop,
+                                    lineBottomLocal = localBottom
+                                )
+                            }
+                        }
                     }
                 }
+                list
             }
         }
-        list
     }
 
-    val safeFocusedLineIdx = focusedLineIndex.coerceIn(0, (pageLines.size - 1).coerceAtLeast(0))
-    val activeFocusRef = pageLines.getOrNull(safeFocusedLineIdx)
+    val safeFocusedLineIdx = if (focusLineMode) {
+        focusedLineIndex.coerceIn(0, (pageLines.size - 1).coerceAtLeast(0))
+    } else {
+        0
+    }
+    val activeFocusRef = if (focusLineMode) pageLines.getOrNull(safeFocusedLineIdx) else null
     val latestOnActiveLineCountChanged by rememberUpdatedState(onActiveLineCountChanged)
     LaunchedEffect(isActivePage, pageLines.size, pageItem.stableKey) {
         if (isActivePage) {
@@ -1794,37 +1850,38 @@ private fun ReaderPageCanvas(
     val selectionHighlightSpan = liveDragSelection
         ?: pendingSelection?.let { it.startOffset to it.endOffset }
 
-    val selectionBoundsY = remember(
-        pendingSelection,
-        paragraphs,
-        paragraphLayouts.toMap(),
-        paragraphTopOffsets.toMap()
-    ) {
-        val sel = pendingSelection ?: return@remember null
-        var minTop = Float.MAX_VALUE
-        var maxBottom = 0f
-        paragraphs.forEachIndexed { idx, para ->
-            if (para.isBlankLine) return@forEachIndexed
-            val paraStart = pageItem.slice.startCharOffset + para.startOffsetInSlice
-            val paraEnd = paraStart + para.text.length
-            if (sel.endOffset <= paraStart || sel.startOffset >= paraEnd) return@forEachIndexed
-            val layout = paragraphLayouts[idx] ?: return@forEachIndexed
-            val paraTop = paragraphTopOffsets[idx] ?: 0f
-            val localStart = para.rawToVisibleOffset((sel.startOffset - paraStart).coerceIn(0, para.text.length))
-            val localEnd = para.rawToVisibleOffset(
-                (sel.endOffset - paraStart - 1).coerceIn(0, (para.text.length - 1).coerceAtLeast(0))
-            )
-            val startLine = layout.getLineForOffset(localStart.coerceAtMost((para.visibleText.length - 1).coerceAtLeast(0)))
-            val endLine = layout.getLineForOffset(localEnd.coerceAtMost((para.visibleText.length - 1).coerceAtLeast(0)))
-            minTop = minOf(minTop, paraTop + layout.getLineTop(startLine))
-            maxBottom = maxOf(maxBottom, paraTop + layout.getLineBottom(endLine))
+    // Compute selection toolbar Y bounds only when a pending selection exists; avoids reading
+    // paragraphLayouts/paragraphTopOffsets or allocating toMap() during normal reading.
+    val selectionBoundsY by remember(pendingSelection, pageItem.stableKey, paragraphs, pageItem.slice.startCharOffset) {
+        derivedStateOf {
+            val sel = pendingSelection ?: return@derivedStateOf null
+            var minTop = Float.MAX_VALUE
+            var maxBottom = 0f
+            paragraphs.forEachIndexed { idx, para ->
+                if (para.isBlankLine) return@forEachIndexed
+                val paraStart = pageItem.slice.startCharOffset + para.startOffsetInSlice
+                val paraEnd = paraStart + para.text.length
+                if (sel.endOffset <= paraStart || sel.startOffset >= paraEnd) return@forEachIndexed
+                val layout = paragraphLayouts[idx] ?: return@forEachIndexed
+                val paraTop = paragraphTopOffsets[idx] ?: 0f
+                val localStart = (sel.startOffset - paraStart).coerceIn(0, (para.text.length - 1).coerceAtLeast(0))
+                val localEnd = (sel.endOffset - paraStart - 1).coerceIn(localStart, (para.text.length - 1).coerceAtLeast(0))
+                val startLine = layout.getLineForOffset(localStart)
+                val endLine = layout.getLineForOffset(localEnd)
+                minTop = minOf(minTop, paraTop + layout.getLineTop(startLine))
+                maxBottom = maxOf(maxBottom, paraTop + layout.getLineBottom(endLine))
+            }
+            if (minTop < Float.MAX_VALUE) minTop to maxBottom else null
         }
-        if (minTop < Float.MAX_VALUE) minTop to maxBottom else null
     }
 
     val hasOverlapWithExisting = remember(pendingSelection, chapterHighlights) {
         val sel = pendingSelection ?: return@remember false
-        chapterHighlights.any { it.endOffset > sel.startOffset && sel.endOffset > it.startOffset }
+        chapterHighlights.any {
+            it.annotation.coordSpace == com.inktrail.reader.domain.model.TextCoordSpace.SOURCE_TEXT &&
+                it.displayEndOffset > sel.startOffset &&
+                sel.endOffset > it.displayStartOffset
+        }
     }
 
     val pageChapterRatio = (pageItem.pageInChapter + 1).toFloat() /
@@ -1848,12 +1905,12 @@ private fun ReaderPageCanvas(
                     val tappedChapterOffset = resolveChapterOffsetAt(offset, strictHitBox = true)
                     val hitHighlight = if (tappedChapterOffset != null) {
                         latestHighlights.firstOrNull {
-                            tappedChapterOffset in it.startOffset until it.endOffset
+                            tappedChapterOffset in it.displayStartOffset until it.displayEndOffset
                         }
                     } else null
 
                     if (hitHighlight != null) {
-                        latestOnTapHighlight(hitHighlight)
+                        latestOnTapHighlight(hitHighlight.annotation)
                         return@detectTapGestures
                     }
 
@@ -2014,7 +2071,10 @@ private fun ReaderPageCanvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onGloballyPositioned { coords ->
-                                        paragraphTopOffsets[idx] = coords.positionInParent().y
+                                        val topY = coords.positionInParent().y
+                                        if (paragraphTopOffsets[idx] != topY) {
+                                            paragraphTopOffsets[idx] = topY
+                                        }
                                     }
                                     .drawBehind {
                                         if (focusRef != null) {
@@ -2049,11 +2109,12 @@ private fun ReaderPageCanvas(
 
                 // Non-blocking floating selection action capsule
                 val sel = pendingSelection
-                if (sel != null && selectionBoundsY != null && bodyHeightPx > 0) {
+                val boundsY = selectionBoundsY
+                if (sel != null && boundsY != null && bodyHeightPx > 0) {
                     val density = LocalDensity.current
                     val barHeightPx = with(density) { 86.dp.toPx() }
                     val gapPx = with(density) { 10.dp.toPx() }
-                    val (selTop, selBottom) = selectionBoundsY
+                    val (selTop, selBottom) = boundsY
                     val targetY = if (selTop > barHeightPx + gapPx) {
                         (selTop - barHeightPx - gapPx).roundToInt()
                     } else {
@@ -2078,8 +2139,7 @@ private fun ReaderPageCanvas(
 
             }
 
-            // The focus-line stepper lives above the footer band rather than inside the paginated
-            // body Box, so it can never cover the last line of the page.
+            // Footer band sits outside the paginated body Box so it can never cover the last line.
             Box(modifier = Modifier.fillMaxWidth()) {
                 ReaderFooterStrip(
                     pageInChapter = pageItem.pageInChapter + 1,
@@ -2146,8 +2206,8 @@ private fun FloatingSelectionToolbar(
     Surface(
         color = palette.surface,
         shape = RoundedCornerShape(18.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = if (palette.isEink) 0.dp else 8.dp,
         modifier = modifier
             .border(1.dp, palette.divider, RoundedCornerShape(18.dp))
     ) {
@@ -2224,7 +2284,7 @@ private fun FloatingSelectionToolbar(
                     SelectionActionIconText(
                         icon = Icons.Outlined.DeleteOutline,
                         label = "擦除",
-                        color = MaterialTheme.colorScheme.error,
+                        color = palette.error,
                         onClick = onErase
                     )
                 }
@@ -2283,7 +2343,7 @@ private fun SelectionActionIconText(
 private fun buildParagraphAnnotatedString(
     raw: String,
     paraChapterStart: Int,
-    chapterHighlights: List<HighlightRange>,
+    chapterHighlights: List<DisplayHighlight>,
     selectionSpan: Pair<Int, Int>?,
     focusLineMode: Boolean,
     activeRef: PageLineLocation?,
@@ -2318,14 +2378,14 @@ private fun buildParagraphAnnotatedString(
         }
 
         for (h in chapterHighlights) {
-            if (h.endOffset <= paraChapterStart || h.startOffset >= paraChapterEnd) continue
-            val localStart = map(h.startOffset - paraChapterStart)
-            val localEnd = map(h.endOffset - paraChapterStart)
+            if (h.displayEndOffset <= paraChapterStart || h.displayStartOffset >= paraChapterEnd) continue
+            val localStart = (h.displayStartOffset - paraChapterStart).coerceIn(0, raw.length)
+            val localEnd = (h.displayEndOffset - paraChapterStart).coerceIn(localStart, raw.length)
             if (localEnd > localStart) {
                 addStyle(
                     SpanStyle(
-                        background = Color(h.colorHex).copy(alpha = highlightAlpha),
-                        textDecoration = if (!h.noteContent.isNullOrBlank()) TextDecoration.Underline else null
+                        background = Color(h.annotation.colorHex).copy(alpha = highlightAlpha),
+                        textDecoration = if (!h.annotation.noteContent.isNullOrBlank()) TextDecoration.Underline else null
                     ),
                     localStart,
                     localEnd
@@ -2742,10 +2802,19 @@ private fun ReaderOverlayBars(
                                             onScrubToChapter(target)
                                         }
                                     },
+                                    onValueChangeCancelled = {
+                                        scrubbingChapterIndex = null
+                                    },
                                     valueRange = 0f..(totalChapters - 1).toFloat(),
                                     activeTrackColor = palette.accent,
                                     inactiveTrackColor = palette.inactiveTrack,
                                     thumbBorderColor = palette.surface,
+                                    contentDescription = "章节进度",
+                                    stateDescription = chapterProgressLabel,
+                                    disabledActiveTrackColor = palette.disabledContent,
+                                    disabledInactiveTrackColor = palette.disabledContainer,
+                                    disabledThumbColor = palette.disabledContent,
+                                    disabledThumbBorderColor = palette.surface,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 4.dp)
@@ -2945,7 +3014,7 @@ private fun ReaderErrorView(
         Icon(
             imageVector = Icons.Outlined.ErrorOutline,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
+            tint = palette.error,
             modifier = Modifier.size(44.dp)
         )
         Spacer(modifier = Modifier.height(14.dp))
@@ -2960,7 +3029,9 @@ private fun ReaderErrorView(
                 label = "返回书架",
                 tier = InkButtonTier.PRIMARY,
                 primaryColor = palette.accent,
-                onPrimaryColor = if (palette.theme.isDark) Color(0xFF0A1D33) else Color.White,
+                onPrimaryColor = palette.onAccent,
+                disabledContainerColor = palette.disabledContainer,
+                disabledContentColor = palette.disabledContent,
                 onClick = onBack
             )
             if (isFileMissing) {
@@ -2970,6 +3041,8 @@ private fun ReaderErrorView(
                     secondaryContainerColor = palette.surface,
                     secondaryContentColor = palette.primaryText,
                     borderColor = palette.divider,
+                    disabledContainerColor = palette.disabledContainer,
+                    disabledContentColor = palette.disabledContent,
                     onClick = onRemoveMissingBook
                 )
             }
