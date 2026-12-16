@@ -9,7 +9,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)
 ![Min SDK](https://img.shields.io/badge/Min_SDK-26-3DDC84?logo=android&logoColor=white)
-![Release](https://img.shields.io/badge/Release-v1.3.0-111111)
+![Release](https://img.shields.io/badge/Release-v1.4.0-111111)
 
 </div>
 
@@ -146,17 +146,12 @@ app/src/main/java/com/inktrail/reader/
 
 ## 下载与版本
 
-最新版本 **[v1.3.0](../../releases)** 在 v1.2.0 基础上同时完成了 **Modern Ink & Paper 设计系统统一**、**一体化文本坐标体系** 与 **富格式导入 / 大模型辅助阅读**：
+最新版本 **[v1.4.0](../../releases)** 在 v1.3.0 基础上同时完成了 **一体化文本坐标体系** 与 **富格式导入 / 大模型辅助阅读**：
 
 **阅读稳定性与坐标体系**
 - **全局统一 SourceText 坐标**：阅读进度、书签、划线、防剧透过滤与全书检索跳转共用同一套源文本坐标，修复重排后锚点漂移；新增纯 Kotlin `TextOffsetMapping` 双向映射，正确处理 UTF-16 代理对与行内标记。
 - **数据库升级至 schema v5**：以 `coordSpace` 字段隔离历史显示文本坐标，按 `MIGRATION_2_3` / `3_4` / `4_5` 分步升级，旧版本平滑迁移不丢数据。
 - **并发与状态一致性修复**：拆分 `CoverPageTurnController` 消除封面翻页动画与拖拽竞态；引入 `ReadingProgressWriter` 串行化进度写入、去重与退出合并；批注仓储增加章节级 `Mutex` 保护。
-
-**设计系统与弹层统一**
-- **主题与状态边界修复**：彻底解耦全局 E-Ink 模式与阅读纸色偏好，统一 `ReaderPalette` 语义配色与宿主/阅读器系统栏生命周期所有权（`SystemBarCoordinator`）。
-- **核心 UI 原语统一（`InkPrimitives` & `InkSlider`）**：补全 `enabled` / `loading` / `48 dp` 最小触控热区与 TalkBack 无障碍语义，明确区分 `InkSlider` 的正常提交、手势取消与禁用中断。
-- **全量弹层与容器适配（`InkOverlays`）**：统一阅读器底部面板（搜索 / 批注 / 排版 / AI）、章节抽屉、业务 Dialog、书架排序菜单、Snackbar 及书籍详情 `ModalBottomSheet` 在 Paper / Dark / E-Ink 下的边框、透明遮罩、零阴影与无 Ripple 表现。
 
 **新功能**
 - **EPUB / MOBI 富格式导入**：自动解包提取章节与插图并抽取封面，内嵌图片参与分页与居中排版。
@@ -167,6 +162,13 @@ app/src/main/java/com/inktrail/reader/
 **质量保障**：217 项 JVM 单元测试与 62 项 Android Instrumented Tests（覆盖主题隔离、像素采样、迁移正确性与无障碍语义），全部通过。
 
 可在右侧 **Releases** 页面下载 APK 安装体验。
+
+<details>
+<summary>历史版本：v1.3.0</summary>
+
+**[v1.3.0](../../releases/tag/v1.3.0)** 在 v1.2.0 基础上完成了全应用 **Modern Ink & Paper 设计系统与弹层架构统一**：主题与状态边界修复（`SystemBarCoordinator`）、核心 UI 原语统一（`InkPrimitives` / `InkSlider` 的 `enabled` / `loading` / `48 dp` 热区与无障碍语义）、全量弹层与容器适配（`InkOverlays`）在 Paper / Dark / E-Ink 下的统一表现。
+
+</details>
 
 <details>
 <summary>历史版本：v1.2.0</summary>
