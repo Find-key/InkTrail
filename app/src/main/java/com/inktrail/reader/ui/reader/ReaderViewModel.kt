@@ -101,7 +101,7 @@ class ReaderViewModel @Inject constructor(
     private var plotSummaryJob: Job? = null
     private var characterGraphJob: Job? = null
     private var termExplainJob: Job? = null
-    private var lastTermSelection: TextSelectionState? = null
+    private var lastTermSelection: SourceSelection? = null
     private var readingTimerJob: Job? = null
     private var activeSessionStartMs: Long? = null
     private var unpersistedReadingSeconds: Long = 0L
@@ -454,7 +454,7 @@ class ReaderViewModel @Inject constructor(
 
     fun explainSelectedTerm() {
         val selection = _uiState.value.pendingSelection ?: return
-        runTermExplanation(selection)
+        runTermExplanation(resolveSelection(selection) ?: return)
     }
 
     fun retryExplainTerm() {
@@ -462,10 +462,16 @@ class ReaderViewModel @Inject constructor(
         runTermExplanation(selection)
     }
 
-    private fun runTermExplanation(selection: TextSelectionState) {
+    private fun runTermExplanation(selection: SourceSelection) {
         val state = _uiState.value
         val book = state.book ?: return
-        val term = selection.selectedText.trim()
+        // Sentence expansion can extend a selection across the current page boundary.
+        // Reject it rather than silently sending a different term or annotating unseen text.
+        if (!SpoilerFreeFilter.isAllowed(selection.chapterIndex, selection.endOffset, currentSpoilerAnchor(), true)) {
+            showStatusMessage("选段超出当前阅读进度，请缩短选段或翻页后再试")
+            return
+        }
+        val term = selection.displayText.trim()
         if (term.isEmpty()) return
         lastTermSelection = selection
 
@@ -508,6 +514,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 _uiState.update {
                     it.copy(
                         isExplainingTerm = false,
@@ -541,15 +548,7 @@ class ReaderViewModel @Inject constructor(
         }.trim()
 
         viewModelScope.launch {
-            manageAnnotationUseCase.addOrMergeHighlight(
-                bookId = bookId,
-                chapterIndex = sel.chapterIndex,
-                startOffset = sel.startOffset,
-                endOffset = sel.endOffset,
-                selectedText = sel.selectedText,
-                colorHex = AI_EXPLANATION_HIGHLIGHT_COLOR,
-                noteContent = noteContent
-            )
+            saveSourceHighlight(sel, AI_EXPLANATION_HIGHLIGHT_COLOR, noteContent)
             _uiState.update {
                 it.copy(
                     isTermExplanationSaved = true,
@@ -568,10 +567,7 @@ class ReaderViewModel @Inject constructor(
             apiKey = prefs.llmApiKey,
             model = prefs.llmModel
         )
-        val anchor = ReadingAnchor(
-            chapterIndex = state.currentChapterIndex,
-            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
-        )
+        val anchor = currentSpoilerAnchor()
         plotSummaryJob?.cancel()
         plotSummaryJob = viewModelScope.launch {
             _uiState.update {
@@ -593,6 +589,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 _uiState.update {
                     it.copy(
                         isGeneratingPlotSummary = false,
@@ -612,10 +609,7 @@ class ReaderViewModel @Inject constructor(
             apiKey = prefs.llmApiKey,
             model = prefs.llmModel
         )
-        val anchor = ReadingAnchor(
-            chapterIndex = state.currentChapterIndex,
-            charOffset = state.currentPageEndOffset.coerceAtLeast(state.currentCharOffset)
-        )
+        val anchor = currentSpoilerAnchor()
         characterGraphJob?.cancel()
         characterGraphJob = viewModelScope.launch {
             _uiState.update {
@@ -637,6 +631,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 _uiState.update {
                     it.copy(
                         isGeneratingCharacterGraph = false,
@@ -790,37 +785,48 @@ class ReaderViewModel @Inject constructor(
         _uiState.update { it.copy(pendingSelection = null) }
     }
 
-    fun savePendingSelectionHighlight(colorHex: Long, noteContent: String?) {
-        val sel = _uiState.value.pendingSelection ?: return
-        _uiState.update { it.copy(pendingSelection = null) }
-        val currentCleanerOptions = _uiState.value.preferences.toTextCleanerOptions()
-        val entry = lruCache.peek(sel.chapterIndex)?.takeIf {
-            it.cleanerOptions == currentCleanerOptions
-        } ?: return
-        val dispLen = entry.offsetMapping.displayLength
-        if (sel.startOffset !in 0..dispLen || sel.endOffset !in (sel.startOffset + 1)..dispLen) {
-            return
-        }
-        if (entry.cleanedText.substring(sel.startOffset, sel.endOffset) != sel.selectedText) {
-            return
-        }
-        val sourceRange = entry.offsetMapping.displayRangeToSource(sel.startOffset, sel.endOffset)
-        if (sourceRange.isEmpty) return
+    // Snapshot the source range before launching AI: reflow or LRU eviction during the
+    // request must not change which text gets annotated.
+    private data class SourceSelection(
+        val chapterIndex: Int,
+        val startOffset: Int,
+        val endOffset: Int,
+        val displayText: String,
+        val chapterText: String
+    ) {
+        val sourceText get() = chapterText.substring(startOffset, endOffset)
+    }
 
-        val sourceExcerpt = entry.rawText.substring(sourceRange.start, sourceRange.endExclusive)
-        viewModelScope.launch {
-            manageAnnotationUseCase.addOrMergeHighlight(
-                bookId = bookId,
-                chapterIndex = sel.chapterIndex,
-                startOffset = sourceRange.start,
-                endOffset = sourceRange.endExclusive,
-                selectedText = sourceExcerpt,
-                colorHex = colorHex,
-                noteContent = noteContent,
-                coordSpace = TextCoordSpace.SOURCE_TEXT,
-                chapterSourceText = entry.rawText
-            )
-        }
+    private fun resolveSelection(sel: TextSelectionState): SourceSelection? {
+        val options = _uiState.value.preferences.toTextCleanerOptions()
+        val entry = lruCache.peek(sel.chapterIndex)?.takeIf { it.cleanerOptions == options } ?: return null
+        if (sel.startOffset !in entry.cleanedText.indices ||
+            sel.endOffset !in (sel.startOffset + 1)..entry.cleanedText.length ||
+            entry.cleanedText.substring(sel.startOffset, sel.endOffset) != sel.selectedText
+        ) return null
+        val range = entry.offsetMapping.displayRangeToSource(sel.startOffset, sel.endOffset)
+        if (range.isEmpty) return null
+        return SourceSelection(sel.chapterIndex, range.start, range.endExclusive, sel.selectedText, entry.rawText)
+    }
+
+    fun savePendingSelectionHighlight(colorHex: Long, noteContent: String?) {
+        val sel = resolveSelection(_uiState.value.pendingSelection ?: return) ?: return
+        _uiState.update { it.copy(pendingSelection = null) }
+        viewModelScope.launch { saveSourceHighlight(sel, colorHex, noteContent) }
+    }
+
+    private suspend fun saveSourceHighlight(sel: SourceSelection, colorHex: Long, noteContent: String?) {
+        manageAnnotationUseCase.addOrMergeHighlight(
+            bookId = bookId,
+            chapterIndex = sel.chapterIndex,
+            startOffset = sel.startOffset,
+            endOffset = sel.endOffset,
+            selectedText = sel.sourceText,
+            colorHex = colorHex,
+            noteContent = noteContent,
+            coordSpace = TextCoordSpace.SOURCE_TEXT,
+            chapterSourceText = sel.chapterText
+        )
     }
 
     fun erasePendingSelectionHighlight() {

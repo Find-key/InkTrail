@@ -12,9 +12,8 @@ package com.inktrail.reader.engine.importer
  * \u0001I ... \u0001i    italic run
  * ```
  *
- * Because they are single non-whitespace code points, they survive `TextCleaner` (line joining,
- * blank-line collapsing and CJK spacing all inspect characters, and sentinels are neither CJK nor
- * Latin), and they occupy character offsets so anchors and highlights stay stable.
+ * Each tag occupies two UTF-16 offsets but has zero visible width. Cleaning must ignore
+ * the ASCII tag letter when deciding where to insert spaces or join lines.
  *
  * The renderer converts them into [androidx.compose.ui.text.SpanStyle] runs and strips them from
  * the visible string.

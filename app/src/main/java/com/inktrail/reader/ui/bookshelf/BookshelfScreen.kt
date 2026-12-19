@@ -92,7 +92,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -103,6 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.inktrail.reader.BuildConfig
 import com.inktrail.reader.domain.model.Book
 import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.PageTurnMode
@@ -827,14 +827,7 @@ private fun HomeSettingsPage(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalInkDesignTokens.current
-    val context = LocalContext.current
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val versionName = remember(context) {
-        runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.2.0"
-    }
 
     Column(
         modifier = modifier
@@ -1181,7 +1174,7 @@ private fun HomeSettingsPage(
             InkGroupDivider(insetStart = 50.dp)
             InkActionRow(
                 title = "InkTrail · 墨辙",
-                subtitle = "v$versionName · 现代纸墨风长篇离线阅读器",
+                subtitle = "v${BuildConfig.VERSION_NAME} · 现代纸墨风长篇离线阅读器",
                 icon = Icons.Outlined.Info
             )
         }

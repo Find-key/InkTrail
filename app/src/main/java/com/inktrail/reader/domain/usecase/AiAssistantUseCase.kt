@@ -11,6 +11,7 @@ import com.inktrail.reader.engine.ai.ReadContentBuilder
 import com.inktrail.reader.engine.ai.ReadContentExcerpt
 import com.inktrail.reader.engine.ai.TermExplanationResult
 import com.inktrail.reader.engine.ai.TermReference
+import com.inktrail.reader.engine.cleaner.MappingBias
 import com.inktrail.reader.engine.cleaner.TextCleaner
 import com.inktrail.reader.engine.cleaner.TextCleanerOptions
 import com.inktrail.reader.engine.search.BookSearchEngine
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.coroutines.coroutineContext
 
 /**
  * Runs spoiler-free AI reading features (plot summary & character relationship graph)
@@ -56,6 +58,7 @@ class AiAssistantUseCase @Inject constructor(
         aiReadingEngine.generateCharacterGraph(config, book.title, excerpt)
     }
 
+    /** Selection offsets and returned reference offsets are always source coordinates. */
     suspend fun explainTerm(
         config: LlmConfig,
         book: Book,
@@ -66,7 +69,7 @@ class AiAssistantUseCase @Inject constructor(
         cleanerOptions: TextCleanerOptions,
         maxReferences: Int = 6
     ): TermExplanationResult = withContext(ioDispatcher) {
-        val cleanTerm = term.trim()
+        val cleanTerm = ReadContentBuilder.sanitizeForLlm(term)
         val chapters = bookRepository.getChapters(book.id)
         val anchorBeforeSelection = ReadingAnchor(
             chapterIndex = selectionChapterIndex,
@@ -77,16 +80,17 @@ class AiAssistantUseCase @Inject constructor(
         val references = ArrayList<TermReference>()
 
         for (chapter in chapters) {
+            ensureActive()
             if (chapter.chapterIndex > selectionChapterIndex) break
+            val current = chapter.chapterIndex == selectionChapterIndex
+            if (!current && references.size >= maxReferences) continue
             val raw = bookRepository.readChapterRawText(book, chapter)
-            if (raw.isEmpty()) continue
-            val cleaned = textCleaner.clean(raw, cleanerOptions)
-            if (cleaned.isEmpty()) continue
-
-            if (chapter.chapterIndex == selectionChapterIndex) {
-                val ctxStart = (selectionStartOffset - 120).coerceAtLeast(0)
-                val ctxEnd = (selectionEndOffset + 120).coerceAtMost(cleaned.length)
-                surroundingContext = ReadContentBuilder.sanitizeForLlm(cleaned.substring(ctxStart, ctxEnd))
+            val (cleaned, mapping) = textCleaner.cleanWithMapping(raw, cleanerOptions)
+            if (current) {
+                val selected = mapping.sourceRangeToDisplay(selectionStartOffset, selectionEndOffset)
+                // Never include the old +120 suffix: a selection may end at the page boundary.
+                val ctxStart = (selected.start - 120).coerceAtLeast(0)
+                surroundingContext = ReadContentBuilder.sanitizeForLlm(cleaned.substring(ctxStart, selected.endExclusive))
             }
 
             if (cleanTerm.isNotEmpty() && references.size < maxReferences) {
@@ -96,7 +100,9 @@ class AiAssistantUseCase @Inject constructor(
                     chapterText = cleaned,
                     query = cleanTerm,
                     anchor = anchorBeforeSelection,
-                    spoilerFreeMode = true
+                    spoilerFreeMode = true,
+                    offsetMapping = mapping,
+                    maxResults = maxReferences - references.size
                 )
                 for (hit in hits) {
                     if (references.size >= maxReferences) break
@@ -128,31 +134,21 @@ class AiAssistantUseCase @Inject constructor(
         cleanerOptions: TextCleanerOptions
     ): ReadContentExcerpt {
         val chapters = bookRepository.getChapters(book.id)
-        val slices = ArrayList<ReadContentBuilder.ReadChapterSlice>()
-
-        for (chapter in chapters) {
-            if (chapter.chapterIndex > anchor.chapterIndex) break
+        val excerpt = ReadContentBuilder.RecentExcerpt()
+        for (chapter in chapters.asReversed()) {
+            coroutineContext.ensureActive()
+            if (chapter.chapterIndex > anchor.chapterIndex) continue
+            if (excerpt.full) return excerpt.build(skippedEarlier = true)
+            val current = chapter.chapterIndex == anchor.chapterIndex
+            if (current && anchor.charOffset <= 0) continue
             val raw = bookRepository.readChapterRawText(book, chapter)
-            if (raw.isEmpty()) continue
-            val cleaned = textCleaner.clean(raw, cleanerOptions)
-            if (cleaned.isEmpty()) continue
-
-            val bounded = if (chapter.chapterIndex == anchor.chapterIndex) {
-                val end = anchor.charOffset.coerceIn(0, cleaned.length)
-                cleaned.substring(0, end)
-            } else {
-                cleaned
-            }
-            val prose = ReadContentBuilder.sanitizeForLlm(bounded)
-            if (prose.isNotBlank()) {
-                slices += ReadContentBuilder.ReadChapterSlice(
-                    chapterIndex = chapter.chapterIndex,
-                    title = chapter.title,
-                    cleanedText = prose
-                )
-            }
+            val bounded = if (current) {
+                val (text, mapping) = textCleaner.cleanWithMapping(raw, cleanerOptions)
+                val end = mapping.sourceOffsetToDisplay(anchor.charOffset.coerceAtMost(raw.length), MappingBias.END)
+                text.substring(0, end)
+            } else textCleaner.clean(raw, cleanerOptions)
+            excerpt.prepend(chapter.chapterIndex, chapter.title, ReadContentBuilder.sanitizeForLlm(bounded))
         }
-
-        return ReadContentBuilder.buildExcerpt(slices)
+        return excerpt.build()
     }
 }

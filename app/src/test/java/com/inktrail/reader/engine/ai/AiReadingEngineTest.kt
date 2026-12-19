@@ -48,17 +48,15 @@ class AiReadingEngineTest {
         val sanitized = ReadContentBuilder.sanitizeForLlm("第一段\n$marker\n$styled")
         assertEquals("第一段\n重点正文", sanitized)
 
-        val slices = (0 until 5).map { idx ->
-            ReadContentBuilder.ReadChapterSlice(
-                chapterIndex = idx,
-                title = "第 ${idx + 1} 章",
-                cleanedText = "内容".repeat(300)
-            )
+        val builder = ReadContentBuilder.RecentExcerpt(maxChars = 1500)
+        for (idx in 4 downTo 0) {
+            if (builder.full) break
+            builder.prepend(idx, "第 ${idx + 1} 章", "内容".repeat(300))
         }
-        val excerpt = ReadContentBuilder.buildExcerpt(slices, maxChars = 1500)
+        val excerpt = builder.build()
         assertTrue(excerpt.wasTruncated)
-        assertEquals("第 1–5 章（截至当前页）", excerpt.chapterRangeLabel)
-        assertTrue(excerpt.text.length <= 1600)
+        assertEquals("第 3–5 章（截至当前页）", excerpt.chapterRangeLabel)
+        assertTrue(excerpt.text.length <= 1500)
         assertTrue(excerpt.text.contains("第 5 章"))
     }
 
