@@ -3,8 +3,9 @@ package com.inktrail.reader.ui.reader
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.BitmapFactory
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -148,6 +149,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -193,6 +195,8 @@ import com.inktrail.reader.ui.theme.toComposeFontFamily
 import com.inktrail.reader.ui.theme.toInkDesignTokens
 import com.inktrail.reader.ui.theme.toMaterialColorScheme
 import com.inktrail.reader.ui.theme.toPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -2157,6 +2161,9 @@ private fun ReaderPageCanvas(
     }
 }
 
+// Avoid decoding a whole spread of large illustrations concurrently on fast page turns.
+private val imageDecodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+
 @Composable
 private fun InlineImageBlock(
     fileName: String?,
@@ -2164,18 +2171,32 @@ private fun InlineImageBlock(
     palette: ReaderPalette,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(fileName, imagesDir) {
-        if (fileName == null || imagesDir == null) null
-        else runCatching { BitmapFactory.decodeFile(java.io.File(imagesDir, fileName).absolutePath) }.getOrNull()
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var bitmap by remember(fileName, imagesDir, size) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(fileName, imagesDir, size) {
+        val target = size
+        if (fileName == null || imagesDir == null || target.width <= 0 || target.height <= 0) return@LaunchedEffect
+        bitmap = withContext(imageDecodeDispatcher) {
+            val path = java.io.File(imagesDir, fileName).absolutePath
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
+            options.inSampleSize = inlineImageSampleSize(
+                options.outWidth, options.outHeight, target.width, target.height
+            )
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeFile(path, options)
+        }
     }
 
     Box(
-        modifier = modifier,
+        modifier = modifier.onSizeChanged { size = it },
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        val loaded = bitmap
+        if (loaded != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = loaded.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()

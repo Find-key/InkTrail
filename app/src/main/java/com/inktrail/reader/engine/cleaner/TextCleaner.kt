@@ -3,10 +3,11 @@ package com.inktrail.reader.engine.cleaner
 import com.inktrail.reader.engine.converter.ChineseConversionMode
 import com.inktrail.reader.engine.converter.ChineseScriptConverter
 import com.inktrail.reader.engine.importer.InlineImageMarker
+import com.inktrail.reader.engine.importer.InlineStyleMarker
 
 /**
  * Configuration options for text layout cleaning.
- * When [enabled] is false, [TextCleaner.clean] returns the raw text verbatim.
+ * Script conversion is independent of the [enabled] layout switch.
  */
 data class TextCleanerOptions(
     val enabled: Boolean = true,
@@ -61,7 +62,13 @@ class TextCleaner {
     fun cleanWithMapping(
         rawText: String,
         options: TextCleanerOptions = TextCleanerOptions()
-    ): CleanedTextResult = mappingSteps.cleanWithMapping(rawText, options)
+    ): CleanedTextResult {
+        val result = mappingSteps.cleanWithMapping(rawText, options)
+        val converted = ChineseScriptConverter.convert(result.text, options.chineseConversionMode)
+        if (converted === result.text) return result
+        // Conversion substitutes BMP characters one-for-one; keep the existing source spans.
+        return CleanedTextResult(converted, result.mapping.withConvertedText(converted))
+    }
 
     private fun mergeHardWrappedLines(lines: List<String>): List<String> {
         if (lines.size <= 1) return lines
@@ -81,13 +88,14 @@ class TextCleaner {
     }
 
     internal fun shouldJoinLines(currentLine: String, nextLine: String): Boolean {
-        val currentTrimmed = currentLine.trim()
+        val currentTrimmed = InlineStyleMarker.parse(currentLine).visible.trim()
         if (currentTrimmed.isEmpty() || nextLine.isBlank()) return false
 
         // Do not join into a line that explicitly begins with paragraph indentation.
         if (hasLeadingIndent(nextLine)) return false
 
-        val nextTrimmed = nextLine.trimStart()
+        val nextTrimmed = InlineStyleMarker.parse(nextLine).visible.trimStart()
+        if (nextTrimmed.isEmpty()) return false
         // Do not merge headings, dividers, image markers, dialogue openings, or list bullets.
         if (InlineImageMarker.isMarker(currentTrimmed) || InlineImageMarker.isMarker(nextTrimmed)) return false
         if (isHeadingOrDivider(currentTrimmed) || isHeadingOrDivider(nextTrimmed)) return false
@@ -105,16 +113,19 @@ class TextCleaner {
         if (leftTrimmedEnd.isEmpty()) return rightTrimmedStart
         if (rightTrimmedStart.isEmpty()) return leftTrimmedEnd
 
-        val lastChar = leftTrimmedEnd.last()
-        val firstChar = rightTrimmedStart.first()
-
-        // Preserve word separation for ASCII/Latin wraps, avoid spurious spaces inside Chinese prose.
-        val needsSpace = isAsciiWordOrPunct(lastChar) && isAsciiWordOrPunct(firstChar)
-        return if (needsSpace) {
+        return if (needsJoinSpace(leftTrimmedEnd, leftTrimmedEnd.length, rightTrimmedStart, 0)) {
             "$leftTrimmedEnd $rightTrimmedStart"
         } else {
             "$leftTrimmedEnd$rightTrimmedStart"
         }
+    }
+
+    internal fun needsJoinSpace(left: CharSequence, end: Int, right: String, start: Int): Boolean {
+        var l = end
+        var r = start
+        while (l >= 2 && left[l - 2] == InlineStyleMarker.ESCAPE) l -= 2
+        while (r + 1 < right.length && right[r] == InlineStyleMarker.ESCAPE) r += 2
+        return l > 0 && r < right.length && isAsciiWordOrPunct(left[l - 1]) && isAsciiWordOrPunct(right[r])
     }
 
     private fun collapseBlankLines(lines: List<String>): List<String> {
@@ -138,58 +149,48 @@ class TextCleaner {
     }
 
     private fun insertCjkLatinSpacing(text: String): String {
-        if (text.length < 2) return text
-        if (InlineImageMarker.containsMarker(text)) {
-            return text.split('\n').joinToString("\n") { line ->
-                if (InlineImageMarker.isMarker(line)) line else insertCjkLatinSpacingPlain(line)
-            }
+        var start = 0
+        val out = StringBuilder()
+        forEachSpaceInsertion(text) { at ->
+            out.append(text, start, at).append(' ')
+            start = at
         }
-        return insertCjkLatinSpacingPlain(text)
+        return if (start == 0) text else out.append(text, start, text.length).toString()
     }
 
-    private fun insertCjkLatinSpacingPlain(text: String): String {
-        if (text.length < 2) return text
-        val sb = StringBuilder(text.length + text.length / 16)
-        // Inline emphasis sentinels are zero-width metadata; skip them when deciding whether a
-        // space is needed, otherwise styles would silently inject spaces into the prose.
-        var pendingSentinels = StringBuilder()
-        var lastVisible: Char? = null
+    // Share the exact insertion boundaries with mapped cleaning, without allocating spans
+    // on the search pre-filter path. Never insert inside image names or two-char style tags.
+    internal inline fun forEachSpaceInsertion(text: String, insert: (Int) -> Unit) {
+        val hasImages = InlineImageMarker.containsMarker(text)
         var i = 0
+        var previous = -1
+        var boundary = 0
         while (i < text.length) {
-            val curr = text[i]
-            if (isInlineSentinel(curr)) {
-                // Consume the sentinel together with its one-char tag (e.g. "\u0001B").
-                pendingSentinels.append(curr)
-                if (i + 1 < text.length) {
-                    pendingSentinels.append(text[i + 1])
-                    i += 2
-                } else {
-                    i += 1
+            if (hasImages && (i == 0 || text[i - 1] == '\n')) {
+                val end = text.indexOf('\n', i).let { if (it < 0) text.length else it }
+                if (InlineImageMarker.isMarker(text.substring(i, end))) {
+                    previous = -1
+                    i = end + 1
+                    continue
                 }
+            }
+            val ch = text[i]
+            if (ch == InlineStyleMarker.ESCAPE && i + 1 < text.length && text[i + 1] in "BbIi") {
+                if (text[i + 1] in "bi") boundary = i + 2
+                i += 2
                 continue
             }
-            val prev = lastVisible
-            if (prev != null) {
-                if ((isCjkIdeographOrKana(prev) && isLatinOrDigit(curr)) ||
-                    (isLatinOrDigit(prev) && isCjkIdeographOrKana(curr))
-                ) {
-                    sb.append(' ')
-                }
+            if (previous >= 0) {
+                val prev = text[previous]
+                if ((isCjkIdeographOrKana(prev) && isLatinOrDigit(ch)) ||
+                    (isLatinOrDigit(prev) && isCjkIdeographOrKana(ch))
+                ) insert(boundary)
             }
-            if (pendingSentinels.isNotEmpty()) {
-                sb.append(pendingSentinels)
-                pendingSentinels = StringBuilder()
-            }
-            sb.append(curr)
-            lastVisible = curr
+            previous = i
             i++
+            boundary = i
         }
-        sb.append(pendingSentinels)
-        return sb.toString()
     }
-
-    /** Zero-width inline markers (emphasis) that must not influence spacing/indent decisions. */
-    private fun isInlineSentinel(ch: Char): Boolean = ch == '\u0001' 
 
     private fun applyParagraphIndent(text: String): String {
         val lines = text.split('\n')
@@ -198,7 +199,7 @@ class TextCleaner {
                 ""
             } else {
                 val stripped = line.trimStart { it == ' ' || it == '\t' || it == '\u3000' }
-                if (isHeadingOrDivider(stripped) || InlineImageMarker.isMarker(stripped)) {
+                if (keepUnindented(stripped)) {
                     stripped
                 } else {
                     "\u3000\u3000$stripped"
@@ -206,6 +207,9 @@ class TextCleaner {
             }
         }
     }
+
+    internal fun keepUnindented(line: String): Boolean =
+        InlineImageMarker.isMarker(line) || isHeadingOrDivider(InlineStyleMarker.parse(line).visible)
 
     private fun hasLeadingIndent(line: String): Boolean {
         if (line.isEmpty()) return false

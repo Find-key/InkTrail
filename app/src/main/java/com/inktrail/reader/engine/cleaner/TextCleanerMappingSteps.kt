@@ -215,9 +215,7 @@ internal class TextCleanerMappingSteps(
                 }
 
                 if (outLen > 0 && nextTrimStart < nextSpan.end) {
-                    val lastChar = sb[outLen - 1]
-                    val firstChar = text[nextTrimStart]
-                    if (cleaner.isAsciiWordOrPunct(lastChar) && cleaner.isAsciiWordOrPunct(firstChar)) {
+                    if (cleaner.needsJoinSpace(sb, outLen, text, nextTrimStart)) {
                         sb.append(' ')
                         outStarts[outLen] = prevLineEnd
                         outEnds[outLen] = nextTrimStart
@@ -335,11 +333,7 @@ internal class TextCleanerMappingSteps(
         if (text.length < 2) return input
 
         var insertCount = 0
-        for (i in 1 until text.length) {
-            if (needsCjkLatinSpace(text[i - 1], text[i])) {
-                insertCount++
-            }
-        }
+        cleaner.forEachSpaceInsertion(text) { insertCount++ }
         if (insertCount == 0) return input
 
         val outLen = text.length + insertCount
@@ -348,19 +342,23 @@ internal class TextCleanerMappingSteps(
         val outEnds = IntArray(outLen)
         var outIdx = 0
 
-        for (i in text.indices) {
-            val curr = text[i]
-            if (i > 0 && needsCjkLatinSpace(text[i - 1], curr)) {
-                sb.append(' ')
-                outStarts[outIdx] = i
-                outEnds[outIdx] = i
+        var cursor = 0
+        fun copyUntil(end: Int) {
+            sb.append(text, cursor, end)
+            while (cursor < end) {
+                outStarts[outIdx] = cursor
+                outEnds[outIdx] = cursor + 1
+                cursor++
                 outIdx++
             }
-            sb.append(curr)
-            outStarts[outIdx] = i
-            outEnds[outIdx] = i + 1
-            outIdx++
         }
+        cleaner.forEachSpaceInsertion(text) { i ->
+            copyUntil(i)
+            sb.append(' ')
+            outStarts[outIdx] = i
+            outEnds[outIdx++] = i
+        }
+        copyUntil(text.length)
 
         val outText = sb.toString()
         val stepMap = TextOffsetMapping.fromTrustedSpans(
@@ -401,7 +399,7 @@ internal class TextCleanerMappingSteps(
                 }
                 stripStarts[idx] = stripStart
                 val stripped = text.substring(stripStart, span.end)
-                if (cleaner.isHeadingOrDivider(stripped)) {
+                if (cleaner.keepUnindented(stripped)) {
                     lineModes[idx] = 2
                     if (stripStart > span.start) changed = true
                 } else {
@@ -489,11 +487,6 @@ internal class TextCleanerMappingSteps(
             displayText = outText
         )
         return CleanedTextResult(outText, input.mapping.compose(stepMap))
-    }
-
-    private fun needsCjkLatinSpace(prev: Char, curr: Char): Boolean {
-        return (cleaner.isCjkIdeographOrKana(prev) && cleaner.isLatinOrDigit(curr)) ||
-            (cleaner.isLatinOrDigit(prev) && cleaner.isCjkIdeographOrKana(curr))
     }
 
     private fun isIndentChar(c: Char): Boolean = c == ' ' || c == '\t' || c == '\u3000'

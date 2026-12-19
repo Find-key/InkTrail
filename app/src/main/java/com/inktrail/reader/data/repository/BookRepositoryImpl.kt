@@ -122,6 +122,7 @@ class BookRepositoryImpl @Inject constructor(
         if (existing != null) {
             bookFileStorage.deleteBookFile(existing.filePath)
             bookFileStorage.deleteCoverFile(existing.coverPath)
+            bookFileStorage.deleteImagesDir(bookId)
         }
     }
 }

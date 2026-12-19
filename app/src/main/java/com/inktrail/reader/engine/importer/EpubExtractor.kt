@@ -5,26 +5,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /**
- * A single logical chapter extracted from a rich (EPUB) container.
- * [text] contains plain text plus [InlineImageMarker] placeholder lines.
- */
-data class ExtractedChapter(
-    val title: String,
-    val text: String
-)
-
-/**
- * Result of flattening a rich book format into the reader's plain-text pipeline.
- */
-data class ExtractedBook(
-    val chapters: List<ExtractedChapter>,
-    /** Extracted image files keyed by the sanitized file name referenced from text. */
-    val images: Map<String, File>,
-    /** Optional cover image file extracted from container metadata or first illustration. */
-    val coverImageFile: File? = null
-)
-
-/**
  * Flattens an EPUB (2 or 3) archive into ordered chapters of plain text.
  *
  * Pipeline mirrors Kindle's ingest behaviour: the original CSS/layout is discarded and only the
@@ -35,7 +15,7 @@ data class ExtractedBook(
  */
 class EpubExtractor {
 
-    fun extract(epubFile: File, imageOutputDir: File): ExtractedBook {
+    fun extract(epubFile: File, imageOutputDir: File, emit: (RichTextChunk) -> Unit): ExtractedBook {
         imageOutputDir.mkdirs()
 
         ZipFile(epubFile).use { zip ->
@@ -61,33 +41,36 @@ class EpubExtractor {
             val title = parseBookTitle(opfContent)
 
             val images = LinkedHashMap<String, File>()
-            val chapters = ArrayList<ExtractedChapter>()
+            var hasText = false
 
             spineIds.forEachIndexed { order, idref ->
                 val href = manifest[idref] ?: return@forEachIndexed
                 val entryPath = resolveRelative(opfDir, href)
                 val entry = entriesByName[normalizePath(entryPath)] ?: return@forEachIndexed
-                val rawHtml = String(readEntry(zip, entry), Charsets.UTF_8)
-
-                val chapterTitle = extractHtmlTitle(rawHtml)
-                    ?: chapterTitleFallback(order, title)
-
                 val xhtmlDir = entryPath.substringBeforeLast('/', "")
-                val text = parseXhtmlToText(
-                    html = rawHtml,
-                    baseDir = xhtmlDir,
-                    lookupEntry = { ref -> resolveManifestImage(manifest, opfDir, xhtmlDir, ref) },
-                    readImageBytes = { p -> entriesByName[normalizePath(p)]?.let { readEntry(zip, it) } },
-                    imageOutputDir = imageOutputDir,
-                    images = images
+                val parser = RichTextStream(
+                    fallbackTitle = chapterTitleFallback(order, title),
+                    splitHeadings = false,
+                    image = { tag ->
+                        val src = attrOf(tag, "src") ?: attrOf(tag, "xlink:href") ?: attrOf(tag, "href")
+                        val path = src?.let { resolveManifestImage(manifest, opfDir, xhtmlDir, it) }
+                        val image = path?.let { entriesByName[normalizePath(it)] }
+                        if (image == null || image.size == 0L) null else {
+                            val name = InlineImageMarker.sanitizeFileName(image.name, images.size + 1)
+                            val file = File(imageOutputDir, ensureUnique(name, images))
+                            copyEntry(zip, image, file)
+                            images[file.name] = file
+                            ImageDimensionSniffer.markerFor(file)
+                        }
+                    },
+                    emit = emit
                 )
-
-                if (text.isNotBlank()) {
-                    chapters += ExtractedChapter(title = chapterTitle, text = text)
+                zip.getInputStream(entry).reader(Charsets.UTF_8).use {
+                    if (parser.read(it)) hasText = true
                 }
             }
 
-            if (chapters.isEmpty()) {
+            if (!hasText) {
                 throw InvalidRichBookException("EPUB 中未解析到任何正文内容")
             }
 
@@ -102,7 +85,6 @@ class EpubExtractor {
             ) ?: images.values.firstOrNull()
 
             return ExtractedBook(
-                chapters = chapters,
                 images = images,
                 coverImageFile = coverFile
             )
@@ -157,14 +139,13 @@ class EpubExtractor {
         val coverHref = findCoverHrefInOpf(opf, manifest) ?: return null
         val entryPath = resolveRelative(opfDir, coverHref)
         val entry = entriesByName[normalizePath(entryPath)] ?: return null
-        val bytes = readEntry(zip, entry)
-        if (bytes.isEmpty()) return null
+        if (entry.size == 0L) return null
 
         val fileName = InlineImageMarker.sanitizeFileName(coverHref, fallbackIndex = 0)
         images[fileName]?.takeIf { it.exists() }?.let { return it }
 
         val target = File(imageOutputDir, "cover_$fileName")
-        runCatching { target.writeBytes(bytes) }
+        copyEntry(zip, entry, target)
         return target.takeIf { it.exists() }
     }
 
@@ -199,80 +180,8 @@ class EpubExtractor {
         return m.groupValues[1].ifBlank { null }
     }
 
-    // ---------------------------------------------------------------- XHTML → text
-
-    private fun parseXhtmlToText(
-        html: String,
-        baseDir: String,
-        lookupEntry: (String) -> String?,
-        readImageBytes: (String) -> ByteArray?,
-        imageOutputDir: File,
-        images: MutableMap<String, File>
-    ): String {
-        var body = html
-        // Drop non-visible sections outright.
-        body = body.replace(Regex("""<head\b.*?</head>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-        body = body.replace(Regex("""<style\b.*?</style>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-        body = body.replace(Regex("""<script\b.*?</script>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-        body = body.replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), "")
-
-        val sb = StringBuilder()
-        var imageSeq = 0
-
-        // Convert img tags to placeholder lines.
-        // Both `<img src>` and the EPUB3 `<svg><image xlink:href>` wrapper must be recognised;
-        // modern EPUBs frequently use the SVG form for cover art and full-width figures.
-        val imgRegex = Regex("""<(img|image)\b[^>]*>""", RegexOption.IGNORE_CASE)
-        body = imgRegex.replace(body) { match ->
-            val src = attrOf(match.value, "src")
-                ?: attrOf(match.value, "xlink:href")
-                ?: attrOf(match.value, "href")
-            val entryPath = if (src != null) lookupEntry(src) else null
-            val bytes = if (entryPath != null) readImageBytes(entryPath) else null
-            if (src == null || bytes == null || bytes.isEmpty()) {
-                "\n"
-            } else {
-                imageSeq++
-                val decodedName = runCatching {
-                    java.net.URLDecoder.decode(src.substringBefore('?').substringBefore('#'), "UTF-8")
-                }.getOrDefault(src)
-                val fileName = InlineImageMarker.sanitizeFileName(
-                    rawPath = decodedName,
-                    fallbackIndex = images.size + 1
-                )
-                val uniqueName = ensureUnique(fileName, images)
-                val target = File(imageOutputDir, uniqueName)
-                runCatching { target.writeBytes(bytes) }
-                if (target.exists()) {
-                    images[uniqueName] = target
-                    val dims = ImageDimensionSniffer.sniff(bytes)
-                    val marker = InlineImageMarker.encode(
-                        fileName = uniqueName,
-                        widthPx = dims?.width ?: 0,
-                        heightPx = dims?.height ?: 0
-                    )
-                    "\n$marker\n"
-                } else {
-                    "\n"
-                }
-            }
-        }
-
-        // Structural breaks become paragraph boundaries.
-        body = body.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
-        body = body.replace(Regex("""</(p|div|h[1-6]|li|blockquote|tr|section|article)>""", RegexOption.IGNORE_CASE), "\n\n")
-        body = body.replace(Regex("""<hr\b[^>]*>""", RegexOption.IGNORE_CASE), "\n")
-
-        // Preserve basic emphasis semantics as inline markers before dropping remaining tags.
-        body = body.replace(Regex("""<(b|strong)\b[^>]*>""", RegexOption.IGNORE_CASE), "\u0001B")
-        body = body.replace(Regex("""</(b|strong)\s*>""", RegexOption.IGNORE_CASE), "\u0001b")
-        body = body.replace(Regex("""<(i|em)\b[^>]*>""", RegexOption.IGNORE_CASE), "\u0001I")
-        body = body.replace(Regex("""</(i|em)\s*>""", RegexOption.IGNORE_CASE), "\u0001i")
-
-        body = body.replace(Regex("""<[^>]+>"""), "")
-
-        sb.append(unescapeHtml(body))
-        return normalizeText(sb.toString())
+    private fun copyEntry(zip: ZipFile, entry: ZipEntry, file: File) {
+        zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
     }
 
     private fun ensureUnique(name: String, images: Map<String, File>): String {
@@ -285,22 +194,6 @@ class EpubExtractor {
             if (!images.containsKey(candidate)) return candidate
             i++
         }
-    }
-
-    private fun extractHtmlTitle(html: String): String? {
-        val h = Regex("""<h[1-3][^>]*>(.*?)</h[1-3]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(html)?.groupValues?.get(1)
-        if (h != null) {
-            val cleaned = unescapeHtml(h.replace(Regex("<[^>]+>"), "")).trim()
-            if (cleaned.isNotEmpty()) return cleaned
-        }
-        val t = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(html)?.groupValues?.get(1)
-        if (t != null) {
-            val cleaned = unescapeHtml(t.trim())
-            if (cleaned.isNotEmpty()) return cleaned
-        }
-        return null
     }
 
     private fun chapterTitleFallback(order: Int, bookTitle: String?): String =
@@ -327,8 +220,13 @@ class EpubExtractor {
         return if (manifestMatch != null) resolveRelative(opfDir, manifestMatch) else fromXhtml
     }
 
-    private fun readEntry(zip: ZipFile, entry: ZipEntry): ByteArray =
-        zip.getInputStream(entry).use { it.readBytes() }
+    // Only container.xml and the OPF manifest are materialized. Never buffer spine or image entries.
+    private fun readEntry(zip: ZipFile, entry: ZipEntry): ByteArray {
+        if (entry.size !in 0L..8_388_608L) throw InvalidRichBookException("EPUB 元数据过大")
+        val bytes = ByteArray(entry.size.toInt())
+        java.io.DataInputStream(zip.getInputStream(entry)).use { it.readFully(bytes) }
+        return bytes
+    }
 
     private fun normalizePath(path: String): String =
         path.replace('\\', '/').trimStart('/').lowercase()
@@ -346,58 +244,6 @@ class EpubExtractor {
             }
         }
         return parts.joinToString("/")
-    }
-
-    private fun normalizeText(raw: String): String {
-        val unified = raw.replace("\r\n", "\n").replace('\r', '\n')
-        val lines = unified.split('\n').map { it.replace('\u00A0', ' ').trimEnd() }
-        // Collapse runs of blank lines to a single blank line (paragraph separator).
-        val out = ArrayList<String>(lines.size)
-        var blankRun = 0
-        lines.forEach { line ->
-            if (line.isBlank()) {
-                blankRun++
-                if (blankRun <= 1) out += ""
-            } else {
-                blankRun = 0
-                out += line
-            }
-        }
-        return out.joinToString("\n").trim('\n')
-    }
-
-    private fun unescapeHtml(input: String): String {
-        if (input.indexOf('&') < 0) return input
-        val sb = StringBuilder(input.length)
-        var i = 0
-        while (i < input.length) {
-            val ch = input[i]
-            if (ch != '&') {
-                sb.append(ch); i++; continue
-            }
-            val semi = input.indexOf(';', i + 1)
-            if (semi < 0 || semi - i > 10) { sb.append(ch); i++; continue }
-            val entity = input.substring(i + 1, semi)
-            val replacement = when {
-                entity == "amp" -> "&"
-                entity == "lt" -> "<"
-                entity == "gt" -> ">"
-                entity == "quot" -> "\""
-                entity == "apos" -> "'"
-                entity == "nbsp" -> " "
-                entity.startsWith("#x") || entity.startsWith("#X") ->
-                    entity.drop(2).toIntOrNull(16)?.let { String(Character.toChars(it)) }
-                entity.startsWith("#") ->
-                    entity.drop(1).toIntOrNull()?.let { String(Character.toChars(it)) }
-                else -> null
-            }
-            if (replacement != null) {
-                sb.append(replacement); i = semi + 1
-            } else {
-                sb.append(ch); i++
-            }
-        }
-        return sb.toString()
     }
 }
 

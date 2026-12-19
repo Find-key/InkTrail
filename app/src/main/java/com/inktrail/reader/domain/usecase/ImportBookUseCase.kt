@@ -10,19 +10,22 @@ import com.inktrail.reader.domain.model.Chapter
 import com.inktrail.reader.domain.model.ImportProgress
 import com.inktrail.reader.domain.model.TextCoordSpace
 import com.inktrail.reader.domain.repository.BookRepository
+import com.inktrail.reader.engine.encoding.CharsetDetectionResult
 import com.inktrail.reader.engine.encoding.CharsetDetector
 import com.inktrail.reader.engine.importer.BookFormat
 import com.inktrail.reader.engine.importer.BookFormatDetector
 import com.inktrail.reader.engine.importer.EpubExtractor
-import com.inktrail.reader.engine.importer.ExtractedBook
 import com.inktrail.reader.engine.importer.MobiExtractor
+import com.inktrail.reader.engine.importer.RichTextChunk
 import com.inktrail.reader.engine.splitter.ChapterSplitter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -53,7 +56,8 @@ class ImportBookUseCase @Inject constructor(
         var copiedFile: CopiedBookFile? = null
         var normalizedTextFile: File? = null
         var extractedCoverPath: String? = null
-        var usedImagesDir = false
+        var hasInlineImages = false
+        var committed = false
         var lastReportedBytes = -COPY_PROGRESS_STEP_BYTES
 
         try {
@@ -72,52 +76,52 @@ class ImportBookUseCase @Inject constructor(
             copiedFile = copied
 
             val format = BookFormatDetector.detect(File(copied.filePath), copied.filePath)
-            var title = copied.title
+            send(ImportProgress.DetectingEncoding)
 
             val readingFilePath: String = when (format) {
                 BookFormat.TXT -> copied.filePath
                 BookFormat.EPUB, BookFormat.MOBI -> {
                     ensureActive()
-                    send(ImportProgress.DetectingEncoding)
-                    send(ImportProgress.IndexingChapters)
 
+                    val normalizedFile = bookFileStorage.normalizedTextFile(bookId)
+                    normalizedTextFile = normalizedFile
                     val imagesDir = bookFileStorage.imagesDir(bookId)
-                    val extracted: ExtractedBook = when (format) {
-                        BookFormat.EPUB -> epubExtractor.extract(File(copied.filePath), imagesDir)
-                        else -> mobiExtractor.extract(File(copied.filePath), imagesDir)
+                    val extracted = normalizedFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        var first = true
+                        val emit: (RichTextChunk) -> Unit = { chunk ->
+                            ensureActive()
+                            chunk.title?.trim()?.let { heading ->
+                                if (!first) writer.append("\n\n")
+                                first = false
+                                if (heading.isNotEmpty() && !heading.looksLikeTocEntry() &&
+                                    chunk.text.lineSequence().first().trim() != heading
+                                ) writer.append(heading).append("\n\n")
+                            }
+                            writer.append(chunk.text)
+                        }
+                        val source = File(copied.filePath)
+                        val result = when (format) {
+                            BookFormat.EPUB -> epubExtractor.extract(source, imagesDir, emit)
+                            else -> mobiExtractor.extract(source, imagesDir, emit)
+                        }
+                        writer.append('\n')
+                        result
                     }
-                    usedImagesDir = extracted.images.isNotEmpty()
+                    hasInlineImages = extracted.images.isNotEmpty()
                     extractedCoverPath = extracted.coverImageFile?.let { coverFile ->
                         runCatching { bookFileStorage.saveCoverImageFromFile(bookId, coverFile) }.getOrNull()
                     }
-
-                    val normalized = buildString {
-                        extracted.chapters.forEachIndexed { index, chapter ->
-                            if (index > 0) append("\n\n")
-                            val heading = chapter.title.trim()
-                            if (heading.isNotEmpty() && !heading.looksLikeTocEntry()) {
-                                append(heading)
-                                append("\n\n")
-                            }
-                            append(chapter.text.trim())
-                            append("\n")
-                        }
-                    }
-                    if (normalized.isBlank()) {
-                        throw EmptyBookException("该文件未解析到正文内容")
-                    }
-
-                    val normalizedFile = bookFileStorage.writeNormalizedText(bookId, normalized)
-                    normalizedTextFile = normalizedFile
-                    if (title.isBlank()) title = copied.title
+                    if (!hasInlineImages) bookFileStorage.deleteImagesDir(bookId)
                     normalizedFile.absolutePath
                 }
             }
 
             ensureActive()
-            send(ImportProgress.DetectingEncoding)
-            val detection = bookFileStorage.openInputStream(readingFilePath).use { stream ->
-                charsetDetector.detect(stream)
+            // Flattened output is always UTF-8, even if the first sample is entirely ASCII.
+            val detection = if (format == BookFormat.TXT) {
+                bookFileStorage.openInputStream(readingFilePath).use { charsetDetector.detect(it) }
+            } else {
+                CharsetDetectionResult("UTF-8", hasBom = false, bomLength = 0, isCertain = true)
             }
 
             ensureActive()
@@ -138,7 +142,7 @@ class ImportBookUseCase @Inject constructor(
             val now = System.currentTimeMillis()
             val book = Book(
                 id = bookId,
-                title = title,
+                title = copied.title,
                 filePath = readingFilePath,
                 fileSizeBytes = File(readingFilePath).length(),
                 charsetName = detection.charsetName,
@@ -153,7 +157,7 @@ class ImportBookUseCase @Inject constructor(
                     BookFormat.MOBI -> DomainBookFormat.MOBI
                     BookFormat.TXT -> DomainBookFormat.TXT
                 },
-                hasInlineImages = usedImagesDir,
+                hasInlineImages = hasInlineImages,
                 coordSpace = TextCoordSpace.SOURCE_TEXT
             )
             val chapters = slices.map { slice ->
@@ -165,42 +169,30 @@ class ImportBookUseCase @Inject constructor(
                     endByteOffset = slice.endByteOffset
                 )
             }
-            bookRepository.saveImportedBook(book, chapters)
-
-            // For rich formats the copied container is only a staging artifact.
-            if (format != BookFormat.TXT) {
-                bookFileStorage.deleteBookFile(copied.filePath)
+            // Once Room commits, cancellation must never delete files owned by that row.
+            ensureActive()
+            withContext(NonCancellable) {
+                bookRepository.saveImportedBook(book, chapters)
+                committed = true
             }
-
             send(ImportProgress.Completed(book))
         } catch (ce: CancellationException) {
-            copiedFile?.let { bookFileStorage.deleteBookFile(it.filePath) }
-            extractedCoverPath?.let { bookFileStorage.deleteCoverFile(it) }
-            cleanedUpRichArtifacts(normalizedTextFile, usedImagesDir, bookId)
             throw ce
         } catch (t: Throwable) {
-            copiedFile?.let { bookFileStorage.deleteBookFile(it.filePath) }
-            extractedCoverPath?.let { bookFileStorage.deleteCoverFile(it) }
-            cleanedUpRichArtifacts(normalizedTextFile, usedImagesDir, bookId)
-            send(
-                ImportProgress.Failed(
-                    message = t.message ?: "导入书籍失败，请确认文件格式或存储权限",
-                    cause = t
-                )
-            )
+            send(ImportProgress.Failed(t.message ?: "导入书籍失败，请确认文件格式或存储权限", t))
+        } finally {
+            if (!committed || normalizedTextFile != null) {
+                copiedFile?.let { runCatching { bookFileStorage.deleteBookFile(it.filePath) } }
+            }
+            if (!committed) {
+                extractedCoverPath?.let { runCatching { bookFileStorage.deleteCoverFile(it) } }
+                normalizedTextFile?.let {
+                    runCatching { bookFileStorage.deleteBookFile(it.absolutePath) }
+                    runCatching { bookFileStorage.deleteImagesDir(bookId) }
+                }
+            }
         }
     }.flowOn(ioDispatcher)
-
-    private fun cleanedUpRichArtifacts(
-        normalizedTextFile: File?,
-        usedImagesDir: Boolean,
-        bookId: String
-    ) {
-        runCatching { normalizedTextFile?.delete() }
-        if (usedImagesDir) {
-            runCatching { bookFileStorage.deleteImagesDir(bookId) }
-        }
-    }
 
     private fun String.looksLikeTocEntry(): Boolean {
         val lowered = lowercase()

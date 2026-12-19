@@ -18,6 +18,7 @@ import com.inktrail.reader.domain.usecase.AiAssistantUseCase
 import com.inktrail.reader.domain.usecase.LoadChapterPagesUseCase
 import com.inktrail.reader.domain.usecase.ManageAnnotationUseCase
 import com.inktrail.reader.domain.usecase.SearchInBookUseCase
+import com.inktrail.reader.engine.ai.TermExplanationResult
 import com.inktrail.reader.engine.cleaner.TextCleaner
 import com.inktrail.reader.engine.paginator.MeasureCallback
 import com.inktrail.reader.engine.paginator.Paginator
@@ -67,7 +68,8 @@ class ReaderViewModelTest {
         bookRepo: BookRepository,
         prefsRepo: ReaderPreferencesRepository,
         annotationRepo: AnnotationRepository = defaultAnnotationRepo(),
-        paginationDispatcher: kotlinx.coroutines.CoroutineDispatcher = testDispatcher
+        paginationDispatcher: kotlinx.coroutines.CoroutineDispatcher = testDispatcher,
+        assistant: AiAssistantUseCase = mockk(relaxed = true)
     ): ReaderViewModel {
         return ReaderViewModel(
             savedStateHandle = SavedStateHandle(mapOf("bookId" to bookId)),
@@ -88,7 +90,7 @@ class ReaderViewModelTest {
                 ioDispatcher = testDispatcher
             ),
             manageAnnotationUseCase = ManageAnnotationUseCase(annotationRepo),
-            aiAssistantUseCase = mockk<AiAssistantUseCase>(relaxed = true),
+            aiAssistantUseCase = assistant,
             paginator = Paginator()
         )
     }
@@ -937,6 +939,58 @@ class ReaderViewModelTest {
         // Direct deleteAnnotation still deletes by id
         vm.deleteAnnotation(legacyBookmark.id)
         coVerify(exactly = 1) { annotationRepo.deleteAnnotation(202L) }
+    }
+
+    @Test
+    fun `expanding a sentence beyond the page cannot send unread text for AI explanation`() = runTest {
+        val book = Book("ai", "AI", "unused", 100, "UTF-8", 1, 0, 0, 0, 0)
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBook("ai") } returns flowOf(book)
+        every { repo.observeChapters("ai") } returns flowOf(listOf(Chapter(1, "ai", 0, "第一章", 0, 100)))
+        coEvery { repo.readChapterRawText(book, any()) } returns "已读部分未读秘密。"
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns flowOf(ReaderPreferences(cleanerEnabled = false))
+        val assistant = mockk<AiAssistantUseCase>(relaxed = true)
+        val vm = createViewModel("ai", repo, prefsRepo, assistant = assistant)
+        vm.updatePaginationEnv(PaginationSpec(800, 1200, 18f, 1.6f, 20, 10),
+            MeasureCallback { text, start -> minOf(text.length, start + 4) })
+        assertEquals(4, vm.uiState.value.currentPageEndOffset)
+        vm.onTextRangeSelected(0, 0, 2)
+        vm.expandPendingSelectionToSentence()
+        assertTrue(vm.uiState.value.pendingSelection!!.selectedText.contains("未读"))
+        vm.explainSelectedTerm()
+        coVerify(exactly = 0) { assistant.explainTerm(any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertTrue(vm.uiState.value.statusMessage!!.contains("超出"))
+    }
+
+    @Test
+    fun `term explanation sends and saves source selection even after reflow`() = runTest {
+        val raw = "\uFEFF\r\n\r\n我用Kotlin写程序。"
+        val book = Book("ai", "AI", "unused", 100, "UTF-8", 1, 0, 0, 0, 0)
+        val repo = mockk<BookRepository>(relaxed = true)
+        every { repo.observeBook("ai") } returns flowOf(book)
+        every { repo.observeChapters("ai") } returns flowOf(listOf(Chapter(1, "ai", 0, "第一章", 0, 100)))
+        coEvery { repo.readChapterRawText(book, any()) } returns raw
+        val prefs = MutableStateFlow(ReaderPreferences(cleanerEnabled = true, addCjkSpacing = true))
+        val prefsRepo = mockk<ReaderPreferencesRepository>(relaxed = true)
+        every { prefsRepo.preferences } returns prefs
+        val annotations = defaultAnnotationRepo()
+        val assistant = mockk<AiAssistantUseCase>()
+        val start = raw.indexOf("我用")
+        val end = raw.indexOf('写')
+        coEvery { assistant.explainTerm(any(), book, "我用 Kotlin", 0, start, end, any(), any()) } returns
+            TermExplanationResult("我用 Kotlin", "前文", "释义", emptyList())
+        val vm = createViewModel("ai", repo, prefsRepo, annotations, assistant = assistant)
+        vm.updatePaginationEnv(PaginationSpec(800, 1200, 18f, 1.6f, 20, 10), MeasureCallback { text, _ -> text.length })
+        val display = vm.uiState.value.pages.single().slice.text
+        val offset = display.indexOf("我用 Kotlin")
+        vm.onTextRangeSelected(0, offset, offset + "我用 Kotlin".length)
+        vm.explainSelectedTerm()
+        prefs.value = prefs.value.copy(cleanerEnabled = false)
+        vm.saveTermExplanationToNotes()
+        coVerify(exactly = 1) {
+            annotations.addOrMergeHighlight("ai", 0, start, end, "我用Kotlin", any(), any(), TextCoordSpace.SOURCE_TEXT, raw)
+        }
     }
 
     @Test

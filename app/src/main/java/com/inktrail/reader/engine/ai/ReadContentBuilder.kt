@@ -10,110 +10,61 @@ object ReadContentBuilder {
 
     const val DEFAULT_MAX_CHARS = 32_000
 
-    data class ReadChapterSlice(
-        val chapterIndex: Int,
-        val title: String,
-        val cleanedText: String
-    )
-
     /**
      * Strips inline image markers and emphasis sentinels so the LLM receives clean prose.
      */
     fun sanitizeForLlm(cleanedText: String): String {
         if (cleanedText.isEmpty()) return ""
-        val lines = cleanedText.split('\n').mapNotNull { line ->
+        if (!InlineImageMarker.containsMarker(cleanedText) && InlineStyleMarker.ESCAPE !in cleanedText) {
+            return cleanedText.trim()
+        }
+        val lines = cleanedText.lineSequence().mapNotNull { line ->
             if (InlineImageMarker.isMarker(line)) return@mapNotNull null
             InlineStyleMarker.parse(line).visible
         }
         return lines.joinToString("\n").trim()
     }
 
-    /**
-     * Combines already-read chapter slices into a single [ReadContentExcerpt] capped at [maxChars].
-     * When total read text exceeds [maxChars], recent chapters are preserved in full and earlier
-     * chapters are sampled from their openings so the model still knows early-story context.
-     */
-    fun buildExcerpt(
-        readSlices: List<ReadChapterSlice>,
-        maxChars: Int = DEFAULT_MAX_CHARS
-    ): ReadContentExcerpt {
-        val nonEmpty = readSlices.filter { it.cleanedText.isNotBlank() }
-        if (nonEmpty.isEmpty()) {
-            return ReadContentExcerpt(
-                text = "",
-                chapterRangeLabel = "暂无已读内容",
-                wasTruncated = false
-            )
-        }
+    /** Feed chapters newest first. Only retained text, including headings and separators,
+     * counts towards the budget. The caller can stop reading as soon as [full] is true. */
+    class RecentExcerpt(maxChars: Int = DEFAULT_MAX_CHARS) {
+        private val parts = ArrayDeque<String>()
+        private var remaining = maxChars
+        private var first = 0
+        private var last = 0
+        private var truncated = false
+        val full: Boolean get() = remaining <= 2
 
-        val firstIdx = nonEmpty.first().chapterIndex + 1
-        val lastIdx = nonEmpty.last().chapterIndex + 1
-        val rangeLabel = if (firstIdx == lastIdx) {
-            "第 $lastIdx 章（截至当前页）"
-        } else {
-            "第 $firstIdx–$lastIdx 章（截至当前页）"
-        }
-
-        val sections = nonEmpty.map { slice ->
-            "【${slice.title}】\n${slice.cleanedText}"
-        }
-        val totalLen = sections.sumOf { it.length + 2 }
-        if (totalLen <= maxChars) {
-            return ReadContentExcerpt(
-                text = sections.joinToString("\n\n"),
-                chapterRangeLabel = rangeLabel,
-                wasTruncated = false
-            )
-        }
-
-        // Keep as many recent chapters as possible within 80% of budget, and reserve 20% for
-        // brief openings of earlier chapters so early characters/settings are not forgotten.
-        val recentBudget = (maxChars * 0.80).toInt().coerceAtLeast(1000)
-        val recentParts = ArrayList<String>()
-        var usedRecent = 0
-        var firstRecentIdx = sections.size
-
-        for (i in sections.lastIndex downTo 0) {
-            val sec = sections[i]
-            val cost = sec.length + 2
-            if (usedRecent + cost <= recentBudget || recentParts.isEmpty()) {
-                val bounded = if (sec.length > recentBudget) sec.takeLast(recentBudget) else sec
-                recentParts.add(0, bounded)
-                usedRecent += bounded.length + 2
-                firstRecentIdx = i
+        fun prepend(chapterIndex: Int, title: String, prose: String) {
+            if (prose.isBlank()) return
+            val available = remaining - if (parts.isEmpty()) 0 else 2
+            if (available <= 0) {
+                truncated = true
+                return
+            }
+            val heading = "【$title】\n"
+            val part = if (heading.length + prose.length <= available) {
+                heading + prose
             } else {
-                break
+                truncated = true
+                val prefix = if (heading.length < available) heading else ""
+                var start = (prose.length - (available - prefix.length)).coerceAtLeast(0)
+                if (start > 0 && prose[start].isLowSurrogate()) start++
+                prefix + prose.substring(start)
             }
+            if (parts.isEmpty()) last = chapterIndex + 1
+            first = chapterIndex + 1
+            parts.addFirst(part)
+            remaining = if (truncated) 0 else available - part.length
         }
 
-        val earlierBudget = (maxChars - usedRecent).coerceAtLeast(0)
-        val earlierParts = ArrayList<String>()
-        if (firstRecentIdx > 0 && earlierBudget > 200) {
-            val perChapter = (earlierBudget / firstRecentIdx).coerceAtLeast(160)
-            var usedEarlier = 0
-            for (i in 0 until firstRecentIdx) {
-                if (usedEarlier >= earlierBudget) break
-                val sec = sections[i]
-                val snippet = if (sec.length <= perChapter) sec else sec.take(perChapter) + "…"
-                if (usedEarlier + snippet.length + 2 <= earlierBudget) {
-                    earlierParts += snippet
-                    usedEarlier += snippet.length + 2
-                }
+        fun build(skippedEarlier: Boolean = false): ReadContentExcerpt {
+            val label = when {
+                parts.isEmpty() -> "暂无已读内容"
+                first == last -> "第 $last 章（截至当前页）"
+                else -> "第 $first–$last 章（截至当前页）"
             }
+            return ReadContentExcerpt(parts.joinToString("\n\n"), label, truncated || skippedEarlier)
         }
-
-        val combined = buildString {
-            if (earlierParts.isNotEmpty()) {
-                append(earlierParts.joinToString("\n\n"))
-                append("\n\n……（早期章节部分略去）……\n\n")
-            }
-            append(recentParts.joinToString("\n\n"))
-        }
-
-        return ReadContentExcerpt(
-            text = combined,
-            chapterRangeLabel = rangeLabel,
-            wasTruncated = true
-        )
     }
 }

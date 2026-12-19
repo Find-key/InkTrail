@@ -59,7 +59,8 @@ class SearchInBookUseCase @Inject constructor(
                 query = trimmed,
                 anchor = anchor,
                 spoilerFreeMode = spoilerFreeMode,
-                offsetMapping = cleanedResult.mapping
+                offsetMapping = cleanedResult.mapping,
+                maxResults = maxResults - hits.size
             )
             for (hit in chapterHits) {
                 hits += hit

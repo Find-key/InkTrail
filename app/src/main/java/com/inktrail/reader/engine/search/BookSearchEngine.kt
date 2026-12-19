@@ -1,5 +1,6 @@
 package com.inktrail.reader.engine.search
 
+import com.inktrail.reader.engine.cleaner.MappingBias
 import com.inktrail.reader.engine.cleaner.TextOffsetMapping
 
 /**
@@ -110,7 +111,8 @@ class BookSearchEngine {
         ignoreCase: Boolean = true,
         contextBefore: Int = DEFAULT_CONTEXT_BEFORE,
         contextAfter: Int = DEFAULT_CONTEXT_AFTER,
-        offsetMapping: TextOffsetMapping? = null
+        offsetMapping: TextOffsetMapping? = null,
+        maxResults: Int = Int.MAX_VALUE
     ): List<SearchHit> {
         if (query.isEmpty() || chapterText.isEmpty()) return emptyList()
         if (offsetMapping != null) {
@@ -122,11 +124,18 @@ class BookSearchEngine {
             return emptyList()
         }
 
+        // Quotes must obey the same progress boundary as matches, including trailing context.
+        val displayLimit = if (spoilerFreeMode && anchor != null && chapterIndex == anchor.chapterIndex) {
+            offsetMapping?.sourceOffsetToDisplay(
+                anchor.charOffset.coerceIn(0, offsetMapping.sourceLength), MappingBias.END
+            ) ?: anchor.charOffset.coerceIn(0, chapterText.length)
+        } else chapterText.length
+
         val hits = ArrayList<SearchHit>()
         var searchFrom = 0
-        while (searchFrom <= chapterText.length - query.length) {
+        while (hits.size < maxResults && searchFrom <= displayLimit - query.length) {
             val matchStart = chapterText.indexOf(query, startIndex = searchFrom, ignoreCase = ignoreCase)
-            if (matchStart < 0) break
+            if (matchStart < 0 || matchStart + query.length > displayLimit) break
             val matchEnd = matchStart + query.length
             val nextSearchFrom = matchStart + query.length.coerceAtLeast(1)
 
@@ -159,7 +168,7 @@ class BookSearchEngine {
                 matchStart = matchStart,
                 matchEnd = matchEnd,
                 contextBefore = contextBefore,
-                contextAfter = contextAfter
+                contextAfter = minOf(contextAfter, displayLimit - matchEnd)
             )
             hits += SearchHit(
                 chapterIndex = chapterIndex,
@@ -207,7 +216,8 @@ class BookSearchEngine {
                 spoilerFreeMode = spoilerFreeMode,
                 ignoreCase = ignoreCase,
                 contextBefore = contextBefore,
-                contextAfter = contextAfter
+                contextAfter = contextAfter,
+                maxResults = maxResults - results.size
             )
             for (hit in chapterHits) {
                 results += hit

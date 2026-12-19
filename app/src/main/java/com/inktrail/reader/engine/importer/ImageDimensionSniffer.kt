@@ -10,6 +10,13 @@ object ImageDimensionSniffer {
 
     data class Size(val width: Int, val height: Int)
 
+    internal fun markerFor(file: java.io.File): String {
+        val header = ByteArray(minOf(file.length(), 128 * 1024L).toInt())
+        java.io.DataInputStream(file.inputStream()).use { it.readFully(header) }
+        val size = sniff(header)
+        return InlineImageMarker.encode(file.name, size?.width ?: 0, size?.height ?: 0)
+    }
+
     fun sniff(bytes: ByteArray): Size? {
         if (bytes.size < 24) return null
         return sniffPng(bytes)

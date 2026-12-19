@@ -72,6 +72,11 @@ class TextOffsetMapping private constructor(
     private val sourceText: String?,
     private val displayText: String?
 ) {
+    internal fun withConvertedText(text: String): TextOffsetMapping {
+        require(text.length == displayLength)
+        return TextOffsetMapping(sourceLength, displayLength, srcStart, srcEnd, sourceText, text)
+    }
+
     val isIdentity: Boolean
         get() = srcStart == null
 

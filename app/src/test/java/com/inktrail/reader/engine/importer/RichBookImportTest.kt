@@ -67,6 +67,28 @@ class BookFormatDetectorTest {
 class EpubExtractorTest {
 
     @Test
+    fun `single large spine item is emitted incrementally without splitting entities or surrogate pairs`() {
+        val prefix = "文".repeat(65534)
+        val suffix = "🎨".repeat(65538)
+        val epub = buildEpub(
+            """<package><manifest><item id="c" href="c.xhtml"/></manifest><spine><itemref idref="c"/></spine></package>""",
+            mapOf("OEBPS/c.xhtml" to "<body><p>$prefix&amp;$suffix</p><p>尾声</p></body>")
+        )
+        val dir = Files.createTempDirectory("epub-chunks").toFile()
+        try {
+            val chunks = mutableListOf<RichTextChunk>()
+            EpubExtractor().extract(epub, dir, chunks::add)
+            assertTrue(chunks.size >= 3)
+            assertEquals(1, chunks.count { it.title != null })
+            assertTrue(chunks.all { it.text.length <= 65548 && !it.text.last().isHighSurrogate() })
+            assertEquals("$prefix&$suffix\n\n尾声", chunks.joinToString("") { it.text })
+        } finally {
+            epub.delete()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `extracts chapters images and reads in spine order`() {
         val epubFile = buildEpub(
             opf = """
@@ -100,19 +122,20 @@ class EpubExtractorTest {
         )
 
         val outDir = Files.createTempDirectory("epub-imgs").toFile()
-        val book = EpubExtractor().extract(epubFile, outDir)
+        val chunks = mutableListOf<RichTextChunk>()
+        val book = EpubExtractor().extract(epubFile, outDir, chunks::add)
 
-        assertEquals(2, book.chapters.size)
+        assertEquals(2, chunks.size)
         // Spine order: ch2 first.
-        assertEquals("第二章", book.chapters[0].title)
-        assertTrue(book.chapters[0].text.contains("正文A"))
-        assertTrue(book.chapters[0].text.contains(InlineImageMarker.START))
+        assertEquals("第二章", chunks[0].title)
+        assertTrue(chunks[0].text.contains("正文A"))
+        assertTrue(chunks[0].text.contains(InlineImageMarker.START))
         assertEquals(1, book.images.size)
         assertTrue(book.images.values.first().exists())
 
-        assertEquals("第一章", book.chapters[1].title)
-        assertTrue(book.chapters[1].text.contains("第一段"))
-        assertTrue(book.chapters[1].text.contains("第二段"))
+        assertEquals("第一章", chunks[1].title)
+        assertTrue(chunks[1].text.contains("第一段"))
+        assertTrue(chunks[1].text.contains("第二段"))
 
         outDir.deleteRecursively()
         epubFile.delete()
@@ -126,7 +149,7 @@ class EpubExtractorTest {
             zos.write("hello".toByteArray())
             zos.closeEntry()
         }
-        EpubExtractor().extract(f, File(f.parentFile, "imgs"))
+        EpubExtractor().extract(f, File(f.parentFile, "imgs")) {}
         f.delete()
     }
 
@@ -159,11 +182,12 @@ class EpubImagePipelineTest {
     fun `image placeholder survives normalisation and chapter assembly`() {
         val epubFile = buildEpubWithImage()
         val outDir = Files.createTempDirectory("epub-img-pipe").toFile()
-        val book = EpubExtractor().extract(epubFile, outDir)
+        val chunks = mutableListOf<RichTextChunk>()
+        val book = EpubExtractor().extract(epubFile, outDir, chunks::add)
 
 
         assertTrue(book.images.isNotEmpty())
-        val chapterText = book.chapters.first().text
+        val chapterText = chunks.first().text
         assertTrue(
             "placeholder missing from chapter text: " + chapterText.replace("\u0000", "<NUL>"),
             InlineImageMarker.containsMarker(chapterText)
@@ -234,10 +258,11 @@ class MobiExtractorTest {
             html = "<html><body><h1>第一章</h1><p>正文内容</p></body></html>"
         )
         val outDir = Files.createTempDirectory("mobi-imgs").toFile()
-        val book = MobiExtractor().extract(mobi, outDir)
+        val chunks = mutableListOf<RichTextChunk>()
+        MobiExtractor().extract(mobi, outDir, chunks::add)
 
-        assertTrue(book.chapters.isNotEmpty())
-        val all = book.chapters.joinToString("\n") { it.text }
+        assertTrue(chunks.isNotEmpty())
+        val all = chunks.joinToString("\n") { it.text }
         assertTrue(all.contains("正文内容"))
         mobi.delete()
         outDir.deleteRecursively()
@@ -246,21 +271,45 @@ class MobiExtractorTest {
     @Test(expected = InvalidRichBookException::class)
     fun `rejects drm protected file`() {
         val mobi = buildMobi(compression = 1, html = "<p>x</p>", encryption = 2)
-        MobiExtractor().extract(mobi, File(mobi.parentFile, "imgs"))
+        MobiExtractor().extract(mobi, File(mobi.parentFile, "imgs")) {}
         mobi.delete()
     }
 
-    private fun buildMobi(compression: Int, html: String, encryption: Int = 0): File {
-        val textBytes = html.toByteArray(Charsets.UTF_8)
+    @Test
+    fun `PalmDoc retains UTF8 and tags spanning records and decodes overlapping copies`() {
+        val word = "墨".toByteArray()
+        val mobi = buildMobi(2, "", payload = listOf(
+            "<p><str".toByteArray(),
+            "ong>".toByteArray() + byteArrayOf(1, word[0]),
+            byteArrayOf(2, word[1], word[2]) + "</strong>ab".toByteArray() +
+                byteArrayOf(0x80.toByte(), 0x11) + "</p>".toByteArray()
+        ))
+        val dir = Files.createTempDirectory("mobi-stream").toFile()
+        try {
+            val chunks = mutableListOf<RichTextChunk>()
+            MobiExtractor().extract(mobi, dir, chunks::add)
+            assertEquals(InlineStyleMarker.bold("墨") + "ababab", chunks.single().text)
+        } finally {
+            mobi.delete()
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun buildMobi(
+        compression: Int,
+        html: String,
+        encryption: Int = 0,
+        payload: List<ByteArray> = listOf(html.toByteArray())
+    ): File {
         val rec0 = ByteArray(256)
         writeU16(rec0, 0, compression)
-        writeU16(rec0, 8, 1) // text record count
+        writeU16(rec0, 8, payload.size)
         writeU16(rec0, 12, encryption)
         // MOBI header at offset 16
         "MOBI".toByteArray(Charsets.US_ASCII).copyInto(rec0, 16)
         writeU32(rec0, 16 + 12, 65001) // UTF-8 encoding
 
-        val records = listOf(rec0, textBytes)
+        val records = listOf(rec0) + payload
         val headerSize = 78 + records.size * 8 + 2 // +2 padding aligns to even
         val header = ByteArray(headerSize)
         "BOOKMOBI".toByteArray(Charsets.US_ASCII).copyInto(header, 60)
@@ -408,7 +457,8 @@ class EpubImageVariantsTest {
                <p>b</p></body></html>"""
         )
         val out = Files.createTempDirectory("svgimg").toFile()
-        val book = EpubExtractor().extract(epub, out)
+        val book = EpubExtractor().extract(epub, out) { assertTrue(InlineImageMarker.containsMarker(it.text)) }
+        assertEquals(1, book.images.size)
         epub.delete(); out.deleteRecursively()
     }
 
@@ -418,7 +468,8 @@ class EpubImageVariantsTest {
             """<html><body><h1>章</h1><p><img src="images/pic.png"/></p></body></html>"""
         )
         val out = Files.createTempDirectory("pimg").toFile()
-        val book = EpubExtractor().extract(epub, out)
+        val book = EpubExtractor().extract(epub, out) { assertTrue(InlineImageMarker.containsMarker(it.text)) }
+        assertEquals(1, book.images.size)
         epub.delete(); out.deleteRecursively()
     }
 
@@ -429,7 +480,8 @@ class EpubImageVariantsTest {
             imageName = "图 1.png"
         )
         val out = Files.createTempDirectory("encimg").toFile()
-        val book = EpubExtractor().extract(epub, out)
+        val book = EpubExtractor().extract(epub, out) { assertTrue(InlineImageMarker.containsMarker(it.text)) }
+        assertEquals(1, book.images.size)
         epub.delete(); out.deleteRecursively()
     }
 

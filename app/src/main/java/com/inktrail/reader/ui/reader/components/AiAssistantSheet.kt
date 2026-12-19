@@ -348,7 +348,7 @@ private fun PlotSummaryTabContent(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "点击「生成总结」，AI 将仅根据你目前已读过的章节整理剧情，绝不剧透后续发展。",
+                text = "点击「生成总结」，将发送截至当前页的近期已读片段，供 AI 整理剧情。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.secondaryText
             )
@@ -359,7 +359,7 @@ private fun PlotSummaryTabContent(
     if (result != null) {
         if (result.wasTruncated) {
             Text(
-                text = "注：已读文本较长，已优先保留近期章节与早期开篇关键片段进行总结。",
+                text = "已读内容较长，本次仅总结截至当前页的最近 32,000 个字符。",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.secondaryText
             )
@@ -516,7 +516,7 @@ private fun CharacterGraphTabContent(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "点击「生成关系图」，AI 将仅基于已读章节绘制登场人物关系图谱，点击节点可查看人物详情与关联。",
+                text = "点击「生成关系图」，将发送截至当前页的近期已读片段。点击图中节点可查看人物详情与关联。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.secondaryText
             )
@@ -525,6 +525,13 @@ private fun CharacterGraphTabContent(
     }
 
     if (result != null) {
+        if (result.wasTruncated) {
+            Text(
+                text = "仅根据近期已读片段生成：${result.readChapterRange}。",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.secondaryText
+            )
+        }
         var selectedNodeIndex by remember(result) { mutableIntStateOf(0) }
         val safeSelected = selectedNodeIndex.coerceIn(0, (result.characters.size - 1).coerceAtLeast(0))
 

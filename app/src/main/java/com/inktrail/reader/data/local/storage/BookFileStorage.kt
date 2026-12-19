@@ -46,11 +46,8 @@ interface BookFileStorage {
 
     fun deleteImagesDir(bookId: String): Boolean
 
-    /**
-     * Writes normalized plain text (with inline image placeholders) and returns the new file path.
-     * Used when converting a rich book into the byte-offset TXT pipeline.
-     */
-    fun writeNormalizedText(bookId: String, text: String): File
+    /** Destination distinct from the staging file, even for a container named *.txt. */
+    fun normalizedTextFile(bookId: String): File
 }
 
 @Singleton
@@ -124,12 +121,8 @@ class AndroidBookFileStorage @Inject constructor(
         return !dir.exists() || dir.deleteRecursively()
     }
 
-    override fun writeNormalizedText(bookId: String, text: String): File {
-        val booksDir = File(context.filesDir, BOOKS_DIR_NAME).apply { mkdirs() }
-        val target = File(booksDir, "$bookId.txt")
-        target.writeText(text, Charsets.UTF_8)
-        return target
-    }
+    override fun normalizedTextFile(bookId: String): File =
+        File(File(context.filesDir, BOOKS_DIR_NAME), "$bookId.normalized.txt")
 
     override fun openInputStream(filePath: String): InputStream {
         val file = File(filePath)
@@ -204,6 +197,9 @@ class AndroidBookFileStorage @Inject constructor(
             } finally {
                 if (scaled !== bitmap) scaled.recycle()
             }
+        } catch (t: Throwable) {
+            targetFile.delete()
+            throw t
         } finally {
             bitmap.recycle()
         }
